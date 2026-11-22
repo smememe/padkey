@@ -63,6 +63,7 @@ export function renderLayout(layout, assigned) {
         g.append(el('path', { d: `M${c.x + c.r + 5} ${c.y - 8} l9 8 l-9 8 z`, class: 'arrow', 'data-dir': 'cw' }));
         g.append(el('path', { d: `M${c.x - c.r - 5} ${c.y - 8} l-9 8 l9 8 z`, class: 'arrow', 'data-dir': 'ccw' }));
         const cw = assigned(c.id + ':cw'), ccw = assigned(c.id + ':ccw');
+        if (cw || ccw) g.classList.add('assigned');
         g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? '' : ' empty')));
         g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? '' : ' empty')));
       }
@@ -70,6 +71,7 @@ export function renderLayout(layout, assigned) {
       g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
       const text = assigned(c.id);
       const cx = c.x + c.w / 2;
+      if (text) g.classList.add('assigned');
       if (c.kind === 'button') {
         // Assignment inside the button (empty when nothing is assigned: with the macropad
         // firmware the printed functions such as FX or HOME no longer apply), the printed

@@ -90,9 +90,13 @@ button { font: inherit; cursor: pointer; }
 .shape.dashed { stroke: var(--md-outline-variant); stroke-dasharray: 6 4; stroke-width: 1.5; }
 .shape-text { fill: var(--md-on-surface-variant); font-size: 13px; }
 .control { cursor: pointer; }
-.control .face { fill: var(--md-surface-container-high); stroke: var(--md-outline); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
+/* Unassigned: muted and sunk into the body. Assigned: tinted and outlined (Stream Deck style). */
+.control .face { fill: var(--md-surface-container-lowest); stroke: var(--md-outline-variant); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
+.control.assigned .face { fill: var(--md-primary-container); stroke: var(--md-primary); }
+.control.assigned .assign { fill: var(--md-on-primary-container); }
+.control.assigned .pointer { stroke: var(--md-on-primary-container); }
 .control.knob .face { stroke-width: 2; }
-.control .pointer { stroke: var(--md-on-surface-variant); stroke-width: 2; }
+.control .pointer { stroke: var(--md-outline); stroke-width: 2; }
 .control text { pointer-events: none; }
 .control .name { fill: var(--md-on-surface); font-size: 12px; }
 .control .name.dim { fill: var(--md-on-surface-variant); opacity: .7; }
@@ -105,7 +109,8 @@ button { font: inherit; cursor: pointer; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):hover .face { stroke: var(--md-on-surface); }
 .control.selected .face { stroke: var(--md-tertiary); stroke-width: 3; }
-.control.hit .face { fill: var(--hit-fill); stroke: var(--hit); stroke-width: 3; }
+.control.hit .face { fill: var(--md-primary); stroke: var(--md-primary); stroke-width: 3; }
+.control.hit .assign, .control.hit .caption { fill: var(--md-on-primary); }
 .control .arrow.hit { fill: var(--hit); }
 
 /* Inspector (right): the selected control, like the Stream Deck property inspector */
