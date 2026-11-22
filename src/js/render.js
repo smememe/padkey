@@ -72,19 +72,18 @@ export function renderLayout(layout, assigned) {
       const text = assigned(c.id);
       const cx = c.x + c.w / 2;
       if (text) g.classList.add('assigned');
-      if (c.kind === 'button' && c.h < c.w) {
-        // Wide buttons (OCT−/OCT+): assignment inside, the printed name under it.
-        if (text) g.append(fitted(cx, c.y + c.h / 2, text, c.w - 8, 13, 'assign'));
-        g.append(label(cx, c.y + c.h + 13, c.label, 'caption'));
-      } else {
-        // Square buttons, keys and pads: assignment in the middle, the printed name small at
+      {
+        // Buttons, keys and pads: assignment in the middle, the printed name small at
         // the bottom (the macropad firmware ignores the printed functions such as FX or HOME).
         const big = c.kind === 'pad';
-        const twoLines = (c.caption ?? '').includes('\n');
-        if (text) g.append(fitted(cx, c.y + c.h * (big ? 0.45 : twoLines ? 0.34 : 0.42), text, c.w - 6, big ? 18 : 12, 'assign'));
         const lines = (c.caption ?? c.label).split('\n');
+        const lineH = lines.length > 2 ? 9 : 11;
+        const bottom = c.y + c.h - (big ? 14 : 10);
+        // The assignment sits centred in the space above the caption lines.
+        const top = c.y + (big ? 0 : 2), captionTop = bottom - (lines.length - 1) * lineH - 6;
+        if (text) g.append(fitted(cx, big ? c.y + c.h * 0.45 : (top + captionTop) / 2, text, c.w - 6, big ? 18 : (lines.length > 2 ? 10 : 12), 'assign'));
         lines.forEach((line, n) => {
-          const y = c.y + c.h - (big ? 14 : 10) - (lines.length - 1 - n) * 11;
+          const y = bottom - (lines.length - 1 - n) * lineH;
           g.append(fitted(cx, y, line, c.w - 4, big ? 11 : 10, 'caption', 7));
         });
       }

@@ -141,10 +141,10 @@
    "id": "btn.OCT−",
    "kind": "button",
    "label": "OCT−",
-   "x": 63.5,
-   "y": 280,
-   "w": 49,
-   "h": 49,
+   "x": 54,
+   "y": 288,
+   "w": 68,
+   "h": 38,
    "r": 8,
    "note": 39
   },
@@ -152,10 +152,10 @@
    "id": "btn.OCT+",
    "kind": "button",
    "label": "OCT+",
-   "x": 155.5,
-   "y": 280,
-   "w": 49,
-   "h": 49,
+   "x": 146,
+   "y": 288,
+   "w": 68,
+   "h": 38,
    "r": 8,
    "note": 40
   },
@@ -279,7 +279,7 @@
    "h": 49,
    "r": 8,
    "note": 51,
-   "caption": "PLAY\nSTOP"
+   "caption": "PLAY\n/\nSTOP"
   },
   {
    "id": "btn.REC",

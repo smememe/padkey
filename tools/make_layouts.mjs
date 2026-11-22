@@ -34,10 +34,12 @@ function fm1() {
   knob(180, 210, 'ALGORITHM', 88, 96);
   [585, 690, 795, 900].forEach((x, i) => knob(x, 100, 'KNOB' + (i + 1), 89 + i, 97 + i));
 
-  // Button size shared by OCT−/OCT+ and the 12 buttons: 8.2 mm squares.
-  const pitch = 10.2 * S, size = Math.round(8.2 * S);
+  // OCT−/OCT+ stay rectangles (as on the unit); the name is inside like the 12 buttons.
   [['OCT−', 39], ['OCT+', 40]].forEach(([label, note], i) =>
-    controls.push({ id: 'btn.' + label, kind: 'button', label, x: [88, 180][i] - size / 2, y: 280, w: size, h: size, r: 8, note }));
+    controls.push({ id: 'btn.' + label, kind: 'button', label, x: [88, 180][i] - 34, y: 288, w: 68, h: 38, r: 8, note }));
+
+  // The 12 buttons: 8.2 mm squares.
+  const pitch = 10.2 * S, size = Math.round(8.2 * S);
 
   // 6 x 2 square buttons in their tray, under KNOB1-4.
   const trayW = Math.round(64.7 * S), trayH = Math.round(21.7 * S);
@@ -48,7 +50,7 @@ function fm1() {
   BUTTONS.forEach((label, k) => {
     const col = k % 6, row = Math.floor(k / 6);
     const c = { id: 'btn.' + label, kind: 'button', label, x: Math.round(bx + col * pitch), y: Math.round(by + row * pitch), w: size, h: size, r: 8, note: 41 + k };
-    if (label === 'PLAY/STOP') c.caption = 'PLAY\nSTOP'; // two lines inside the square
+    if (label === 'PLAY/STOP') c.caption = 'PLAY\n/\nSTOP'; // three lines inside the square
     controls.push(c);
   });
 
