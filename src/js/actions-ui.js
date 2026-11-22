@@ -232,7 +232,7 @@ function textEditor(action, commit, ctx, inSequence) {
   area.value = action.text;
   area.setAttribute('aria-label', '入力するテキスト');
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
-  const out = [area, el('p', 'hint-small', 'クリップボードを使わずに、文字として直接入力します。')];
+  const out = [area, el('p', 'hint-small', '指定の文字列を入力します。')];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
