@@ -178,7 +178,7 @@ function menuEditor(action, commit, ctx, inSequence) {
     commit({ ...action, path });
   });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-  const out = [input, el('p', 'hint-small', 'いちばん手前のアプリのメニューを、上から順に「>」で区切って書きます（例: レイヤー > 新規レイヤー > ラスターレイヤー）。')];
+  const out = [input, el('p', 'hint-small', '指定のメニュー項目を実行します。メニューは順に「>」で区切って入力してください。(例: レイヤー > 新規レイヤー > ラスターレイヤー)')];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
