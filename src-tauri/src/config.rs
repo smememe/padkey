@@ -110,7 +110,7 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Wait { ms } => {
             if !in_sequence {
-                return Err("待ち時間は連続動作の中だけで使えます".into());
+                return Err("待ち時間はマクロの中だけで使えます".into());
             }
             if *ms > WAIT_MAX_MS {
                 return Err(format!("待ち時間は {WAIT_MAX_MS} ミリ秒までです"));
@@ -118,14 +118,14 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Sequence { steps } => {
             if in_sequence {
-                return Err("連続動作の中に連続動作は入れられません".into());
+                return Err("マクロの中にマクロは入れられません".into());
             }
             if steps.is_empty() || steps.len() > SEQUENCE_MAX {
-                return Err(format!("連続動作の手順は 1〜{SEQUENCE_MAX} 個です"));
+                return Err(format!("マクロの手順は 1〜{SEQUENCE_MAX} 個です"));
             }
             for s in steps {
                 if matches!(s, Action::Key { hold: true, .. }) {
-                    return Err("連続動作の中のホットキーは「押し続ける」にできません".into());
+                    return Err("マクロの中のホットキーは「押し続ける」にできません".into());
                 }
                 validate_action(s, true)?;
             }

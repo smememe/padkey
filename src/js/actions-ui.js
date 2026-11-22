@@ -8,7 +8,7 @@ export const ACTION_TYPES = [
   { id: 'menu', name: 'メニュー' },
   { id: 'mouse', name: 'マウス' },
   { id: 'text', name: 'テキスト' },
-  { id: 'sequence', name: '連続動作' },
+  { id: 'sequence', name: 'マクロ' },
 ];
 const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
 
@@ -48,7 +48,7 @@ export function actionText(a) {
     case 'mouse': return a.button === 'right' ? '右クリック' : a.clicks > 1 ? 'ダブルクリック' : 'クリック';
     case 'text': return a.text.replace(/\s+/g, ' ');
     case 'wait': return `${a.ms / 1000} 秒待つ`;
-    case 'sequence': return `連続 ${a.steps.length}`;
+    case 'sequence': return `マクロ ${a.steps.length}`;
     default: return '';
   }
 }
