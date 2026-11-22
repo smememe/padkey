@@ -78,14 +78,17 @@ impl MidiState {
 
 /// Starts the background scanner. It never returns an error to the caller: problems are
 /// logged and retried on the next scan.
-pub fn start(app: AppHandle, state: Arc<MidiState>) {
+/// Receives every decoded message with the port it came from.
+pub type Handler = Arc<dyn Fn(&PortInfo, &MidiMessage) + Send + Sync>;
+
+pub fn start(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
     thread::Builder::new()
         .name("padkey-midi-scan".into())
-        .spawn(move || scan_loop(app, state))
+        .spawn(move || scan_loop(app, state, handler))
         .expect("failed to start the MIDI scan thread");
 }
 
-fn scan_loop(app: AppHandle, state: Arc<MidiState>) {
+fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
     let mut connections: HashMap<String, MidiInputConnection<()>> = HashMap::new();
     loop {
         match list_ports() {
@@ -96,7 +99,7 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>) {
                     if connections.contains_key(&info.id) {
                         continue;
                     }
-                    match connect(&app, info.clone(), port) {
+                    match connect(&app, info.clone(), port, handler.clone()) {
                         Ok(conn) => {
                             connections.insert(info.id.clone(), conn);
                         }
@@ -136,6 +139,7 @@ fn connect(
     app: &AppHandle,
     info: PortInfo,
     port: &midir::MidiInputPort,
+    handler: Handler,
 ) -> Result<MidiInputConnection<()>, String> {
     let mut input = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
     input.ignore(Ignore::All); // SysEx, timing and active sensing are not needed.
@@ -146,11 +150,9 @@ fn connect(
             port,
             &format!("{CLIENT_NAME} in"),
             move |_stamp, bytes, _| {
-                let event = MidiEvent {
-                    port_id: info.id.clone(),
-                    port_name: info.name.clone(),
-                    message: decode(bytes),
-                };
+                let message = decode(bytes);
+                handler(&info, &message);
+                let event = MidiEvent { port_id: info.id.clone(), port_name: info.name.clone(), message };
                 if let Err(e) = app.emit("midi", &event) {
                     eprintln!("PadKey: could not forward a MIDI message: {e}");
                 }

@@ -2,14 +2,90 @@ import {
   DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
+import { MODIFIERS, shortcutText, recordShortcut } from './js/keys.js';
 
 const tauri = window.__TAURI__;
 const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
-const STORE_KEY = 'padkey.instances.v1';
+const OLD_DEVICES_KEY = 'padkey.instances.v1'; // stage 0 kept devices in the browser storage
 const LOG_MAX = 60;
 const KNOB_FLASH_MS = 180;
-// Profiles: only the common one (the "default profile" of Stream Deck) for now;
-// app-specific ones come in stage 2.
+const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: 'パッド' };
+
+// ---------- backend (Tauri, or an in-memory stand-in when the page is opened in a browser) ----------
+
+const backend = tauri ? {
+  getConfig: () => tauri.core.invoke('get_config'),
+  setBinding: (key, binding) => tauri.core.invoke('set_binding', { key, binding }),
+  setDevices: devices => tauri.core.invoke('set_devices', { devices }),
+  accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
+  ports: () => tauri.core.invoke('midi_ports'),
+} : (() => {
+  const demo = new URLSearchParams(location.search).has('demo');
+  const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
+  const config = {
+    format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
+    profiles: [{ id: 'common', name: '共通プロファイル', bindings: demo ? {
+      'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
+      'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
+      'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longPress: k('KeyS', ['cmd', 'shift']) },
+      'fm1/key.53': { label: 'ペン', press: k('KeyP') },
+      'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
+      'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
+      'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
+      'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
+    } : {} }],
+  };
+  return {
+    getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null }),
+    setBinding: async (key, binding) => {
+      const b = config.profiles[0].bindings;
+      if (binding) b[key] = binding; else delete b[key];
+      return structuredClone(config);
+    },
+    setDevices: async devices => { config.devices = devices; return structuredClone(config); },
+    accessibility: async () => true,
+    ports: async () => [],
+  };
+})();
+
+// ---------- state ----------
+
+const state = {
+  layouts: {},
+  config: null,
+  configPath: '',
+  index: new Map(),
+  ports: [],
+  connected: new Set(),
+  shownId: null, // the device on screen
+  userPicked: false, // true once the user chose a device with the switcher
+  selectedControl: null,
+  profile: 'common',
+  learning: null, // layout id while waiting for "press Pad 1"
+  unmatched: null, // {layout, portName, channel, note}
+  trusted: true, // Accessibility permission (macOS)
+  recording: null, // AbortController while a shortcut is being recorded
+};
+
+const $ = sel => document.querySelector(sel);
+const isModelPort = (layout, name) => name.toLowerCase().includes(layout.match.port.toLowerCase());
+const instances = () => state.config?.devices ?? [];
+const shown = () => instances().find(i => i.id === state.shownId) ?? null;
+const profile = () => state.config.profiles.find(p => p.id === state.profile);
+const bindingOf = key => profile()?.bindings[key] ?? null;
+
+/** Text written on a control for a binding key (label, else the shortcut). */
+function displayText(key) {
+  const b = bindingOf(key);
+  if (!b) return null;
+  if (b.label) return b.label;
+  if (b.press) return shortcutText(b.press);
+  if (b.longPress) return '長押し ' + shortcutText(b.longPress);
+  return null;
+}
+
+// ---------- menus and messages ----------
+
 const PROFILES = [{ id: 'common', name: '共通プロファイル' }];
 
 /** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
@@ -39,61 +115,23 @@ function closeMenu() {
   $('#menu').hidden = true;
 }
 
-const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: 'パッド' };
-
-// Sample labels for checking the look in a browser (?demo). Real assignments come in stage 1.
-const DEMO = new URLSearchParams(location.search).has('demo') ? {
-  'btn.FX': '取り消し', 'btn.SEL': '⌘⇧Z', 'btn.HOME': '保存', 'btn.PLAY/STOP': 'レイヤー新規',
-  'key.53': 'ペン', 'key.55': '消しゴム', 'key.57': '塗り', 'key.60': 'ブラシサイズ大', 'key.54': '⌘C',
-  'knob.KNOB1:cw': '拡大', 'knob.KNOB1:ccw': '縮小', 'knob.SELECT:cw': '回転',
-  'pad.1': '保存', 'pad.2': '⌘Z', 'pad.6': 'スポイト',
-} : {};
-
-const state = {
-  layouts: {},
-  instances: loadInstances(),
-  index: new Map(),
-  ports: [],
-  connected: new Set(),
-  shownId: null, // the device on screen
-  userPicked: false, // true once the user chose a device with the switcher
-  selectedControl: null,
-  profile: 'common',
-  learning: null, // layout id while waiting for "press Pad 1"
-  unmatched: null, // {layout, portName, channel, note}
-};
-
-function loadInstances() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    const list = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(list) && list.length) return list;
-  } catch (e) {
-    console.warn('PadKey: saved devices could not be read, using defaults', e);
-  }
-  return DEFAULT_INSTANCES.map(i => ({ ...i }));
+let toastTimer = null;
+function toast(message) {
+  const t = $('#toast');
+  t.textContent = message;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
 }
 
-function saveInstances() {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state.instances));
-  } catch (e) {
-    console.warn('PadKey: devices could not be saved', e);
-  }
-}
+// ---------- rendering ----------
 
-const $ = sel => document.querySelector(sel);
-const isModelPort = (layout, name) => name.toLowerCase().includes(layout.match.port.toLowerCase());
-const shown = () => state.instances.find(i => i.id === state.shownId) ?? null;
-
-/** Recomputes connections and decides which device to show. */
 function refresh() {
-  state.index = buildIndex(state.instances, state.layouts);
-  state.connected = connectedInstances(state.instances, state.layouts, state.ports);
+  state.index = buildIndex(instances(), state.layouts);
+  state.connected = connectedInstances(instances(), state.layouts, state.ports);
   const current = shown();
-  const keepUserChoice = state.userPicked && current;
-  if (!keepUserChoice) {
-    const next = pickDefaultInstance(state.instances, state.connected);
+  if (!(state.userPicked && current)) {
+    const next = pickDefaultInstance(instances(), state.connected);
     if (next?.id !== state.shownId) state.selectedControl = null;
     state.shownId = next?.id ?? null;
   }
@@ -104,8 +142,7 @@ function refresh() {
 }
 
 function renderTabs() {
-  const nav = $('#device-tabs');
-  nav.replaceChildren(...state.instances.map(inst => {
+  $('#device-tabs').replaceChildren(...instances().map(inst => {
     const b = document.createElement('button');
     const on = state.connected.has(inst.id);
     b.className = on ? 'on' : 'off';
@@ -132,7 +169,7 @@ function renderStage() {
   const on = state.connected.has(inst.id);
   $('#offline').hidden = on;
   board.classList.toggle('disconnected', !on);
-  const svg = renderLayout(layout, key => DEMO[key] ?? null);
+  const svg = renderLayout(layout, key => displayText(`${inst.id}/${key}`));
   svg.addEventListener('click', e => {
     const g = e.target.closest('.control');
     if (g && !g.classList.contains('inactive')) selectControl(g.dataset.control);
@@ -141,29 +178,8 @@ function renderStage() {
   markSelected();
 }
 
-function renderInspector() {
-  const box = $('#inspector');
-  const inst = shown();
-  const layout = inst && state.layouts[inst.layout];
-  const c = layout?.controls.find(x => x.id === state.selectedControl);
-  if (!c) {
-    box.innerHTML = '<p class="empty-state">図のボタン・鍵盤・ノブ・パッドを選ぶと、ここに割り当てが出ます。</p>';
-    return;
-  }
-  const rows = controlNotes(c, inst.shift).map(n => {
-    const key = n.dir ? `${c.id}:${n.dir}` : c.id;
-    const what = n.dir === 'cw' ? '右に回す' : n.dir === 'ccw' ? '左に回す' : '押す';
-    return `<div class="insp-row"><span class="insp-k">${what}</span><span class="insp-v"></span><span class="insp-n">ノート ${n.note}</span></div>`;
-  }).join('');
-  box.innerHTML = `<div class="insp-head"><span class="insp-kind"></span><span class="insp-name"></span></div>${rows}
-    <p class="empty-state">割り当ての設定は次の段階で作ります。</p>`;
-  box.querySelector('.insp-kind').textContent = KIND_NAMES[c.kind] ?? c.kind;
-  box.querySelector('.insp-name').textContent = c.label;
-  const keys = controlNotes(c, inst.shift).map(n => (n.dir ? `${c.id}:${n.dir}` : c.id));
-  box.querySelectorAll('.insp-v').forEach((v, i) => { v.textContent = DEMO[keys[i]] ?? '未設定'; });
-}
-
 function selectControl(id) {
+  stopRecording();
   state.selectedControl = state.selectedControl === id ? null : id;
   markSelected();
   renderInspector();
@@ -173,6 +189,210 @@ function markSelected() {
   document.querySelectorAll('.selected[data-control]').forEach(e => e.classList.remove('selected'));
   if (!state.selectedControl) return;
   document.querySelectorAll(`[data-control="${CSS.escape(state.selectedControl)}"]`).forEach(e => e.classList.add('selected'));
+}
+
+function renderInspector() {
+  const box = $('#inspector');
+  box.replaceChildren();
+  if (!state.trusted) box.append(permissionCard());
+  const inst = shown();
+  const layout = inst && state.layouts[inst.layout];
+  const c = layout?.controls.find(x => x.id === state.selectedControl);
+  if (!c) {
+    const p = document.createElement('p');
+    p.className = 'empty-state';
+    p.textContent = '図のボタン・鍵盤・ノブ・パッドを選ぶと、ここで割り当てを設定できます。';
+    box.append(p);
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'insp-head ' + c.kind;
+  head.innerHTML = '<span class="insp-kind"></span><span class="insp-name"></span>';
+  head.querySelector('.insp-kind').textContent = KIND_NAMES[c.kind] ?? c.kind;
+  head.querySelector('.insp-name').textContent = c.label;
+  box.append(head);
+
+  for (const n of controlNotes(c, inst.shift)) {
+    const key = `${inst.id}/${n.dir ? `${c.id}:${n.dir}` : c.id}`;
+    box.append(slotEditor(key, n, c.kind === 'knob'));
+  }
+}
+
+/** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
+function slotEditor(key, n, isKnob) {
+  const b = bindingOf(key) ?? {};
+  const card = document.createElement('section');
+  card.className = 'slot';
+  const title = n.dir === 'cw' ? '右に回す' : n.dir === 'ccw' ? '左に回す' : null;
+  if (title) {
+    const h = document.createElement('div');
+    h.className = 'slot-title';
+    h.textContent = title;
+    card.append(h);
+  }
+
+  const name = document.createElement('label');
+  name.className = 'field';
+  name.innerHTML = '<span class="field-label">表示名</span><input type="text" maxlength="40" placeholder="図に出す名前（空ならショートカット）">';
+  const input = name.querySelector('input');
+  input.value = b.label ?? '';
+  input.addEventListener('change', () => save(key, { ...b, label: input.value.trim() || undefined }));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  card.append(name);
+
+  card.append(actionEditor({
+    title: isKnob ? 'ショートカット' : '押したとき',
+    action: b.press,
+    allowHold: !isKnob && !b.longPress,
+    holdNote: b.longPress ? '長押しを設定しているので、押し続ける設定は使えません' : null,
+    onChange: a => save(key, { ...b, press: a ?? undefined }),
+  }));
+
+  if (!isKnob) {
+    const lp = actionEditor({
+      title: '長押し',
+      action: b.longPress,
+      allowHold: false,
+      disabled: b.press?.hold ? '押したときの操作が「押し続ける」なので、長押しは使えません' : null,
+      onChange: a => save(key, { ...b, longPress: a ?? undefined }),
+    });
+    if (!b.press?.hold) {
+      const note = document.createElement('p');
+      note.className = 'hint-small';
+      note.textContent = `長押しを設定すると、短く押したときの操作は指を離したときに動きます（${state.config.longPressMs / 1000} 秒より短い押し方）。`;
+      lp.append(note);
+    }
+    card.append(lp);
+  }
+  return card;
+}
+
+/** Shows one action: the shortcut (click to record), modifier chips and "hold while pressed". */
+function actionEditor({ title, action, allowHold, holdNote, disabled, onChange }) {
+  const wrap = document.createElement('div');
+  wrap.className = 'action' + (disabled ? ' is-disabled' : '');
+  const h = document.createElement('div');
+  h.className = 'action-title';
+  h.textContent = title;
+  wrap.append(h);
+  if (disabled) {
+    const p = document.createElement('p');
+    p.className = 'hint-small';
+    p.textContent = disabled;
+    wrap.append(p);
+    return wrap;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'action-row';
+  const rec = document.createElement('button');
+  rec.className = 'shortcut' + (action ? '' : ' empty');
+  rec.textContent = action ? shortcutText(action) : 'クリックしてキーを押す';
+  rec.title = 'クリックしてから、割り当てたいキーを押します（修飾キーだけでも可）';
+  rec.addEventListener('click', async () => {
+    if (state.recording) { stopRecording(); return; }
+    const ctrl = new AbortController();
+    state.recording = ctrl;
+    rec.classList.add('recording');
+    rec.textContent = 'キーを押してください…';
+    try {
+      const got = await recordShortcut(ctrl.signal);
+      if (got) onChange({ type: 'key', key: got.key, mods: got.mods, hold: action?.hold ?? false });
+      else renderInspector();
+    } catch (e) {
+      toast(e.message);
+      renderInspector();
+    } finally {
+      state.recording = null;
+    }
+  });
+  row.append(rec);
+  if (action) {
+    const clear = document.createElement('button');
+    clear.className = 'icon-small';
+    clear.title = '割り当てを消す';
+    clear.setAttribute('aria-label', '割り当てを消す');
+    clear.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>';
+    clear.addEventListener('click', () => onChange(null));
+    row.append(clear);
+  }
+  wrap.append(row);
+
+  if (action) {
+    const chips = document.createElement('div');
+    chips.className = 'chips';
+    for (const m of MODIFIERS) {
+      const chip = document.createElement('button');
+      const on = action.mods?.includes(m.id);
+      chip.className = 'chip-filter' + (on ? ' on' : '');
+      chip.textContent = `${m.symbol} ${m.name}`;
+      chip.addEventListener('click', () => {
+        const mods = on ? action.mods.filter(x => x !== m.id) : [...(action.mods ?? []), m.id];
+        onChange({ ...action, mods });
+      });
+      chips.append(chip);
+    }
+    wrap.append(chips);
+  }
+
+  if (action && allowHold) {
+    const hold = document.createElement('label');
+    hold.className = 'check';
+    hold.innerHTML = '<input type="checkbox"><span>押している間だけ押し続ける</span>';
+    const cb = hold.querySelector('input');
+    cb.checked = !!action.hold;
+    cb.addEventListener('change', () => onChange({ ...action, hold: cb.checked }));
+    wrap.append(hold);
+  } else if (action && holdNote) {
+    const p = document.createElement('p');
+    p.className = 'hint-small';
+    p.textContent = holdNote;
+    wrap.append(p);
+  }
+  return wrap;
+}
+
+function stopRecording() {
+  state.recording?.abort();
+  state.recording = null;
+}
+
+async function save(key, binding) {
+  const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
+  const empty = !clean.label && !clean.press && !clean.longPress;
+  try {
+    state.config = await backend.setBinding(key, empty ? null : clean);
+    renderStage();
+    renderInspector();
+  } catch (e) {
+    toast(String(e));
+    renderInspector();
+  }
+}
+
+function permissionCard() {
+  const card = document.createElement('div');
+  card.className = 'perm';
+  card.innerHTML = '<p>キーを送るには、macOS の「アクセシビリティ」で PadKey を許可する必要があります。</p><button class="btn-tonal">許可する</button>';
+  card.querySelector('button').addEventListener('click', async () => {
+    await backend.accessibility(true);
+    waitForTrust();
+  });
+  return card;
+}
+
+let trustTimer = null;
+function waitForTrust() {
+  if (trustTimer) return;
+  trustTimer = setInterval(async () => {
+    if (await backend.accessibility(false)) {
+      clearInterval(trustTimer);
+      trustTimer = null;
+      state.trusted = true;
+      renderInspector();
+      log('アクセシビリティが許可されました。キーを送れます。', 'info');
+    }
+  }, 1500);
 }
 
 function renderBanner() {
@@ -195,10 +415,10 @@ function renderBanner() {
   b.hidden = true;
 }
 
-/** Lights a control (and its row) on the shown device. Other devices are not drawn. */
+/** Lights a control on the shown device. */
 function flash(instanceId, controlId, dir, on) {
   if (instanceId !== state.shownId) return;
-  const targets = document.querySelectorAll(`[data-control="${CSS.escape(controlId)}"]`);
+  const targets = document.querySelectorAll(`#board [data-control="${CSS.escape(controlId)}"]`);
   const arrow = dir ? document.querySelector(`#board [data-control="${CSS.escape(controlId)}"] [data-dir="${dir}"]`) : null;
   if (dir) {
     targets.forEach(t => t.classList.add('hit'));
@@ -219,7 +439,9 @@ function log(line, cls) {
   while (ul.children.length > LOG_MAX) ul.lastChild.remove();
 }
 
-function onMidi(ev) {
+// ---------- events from the backend ----------
+
+async function onMidi(ev) {
   const m = ev.message;
   if (m.kind !== 'noteOn' && m.kind !== 'noteOff') return;
   const on = m.kind === 'noteOn';
@@ -227,32 +449,62 @@ function onMidi(ev) {
   if (state.learning && on) {
     const layout = state.layouts[state.learning];
     if (isModelPort(layout, ev.portName)) {
-      const inst = learnInstance(state.instances, layout, m.channel, m.note);
-      state.instances.push(inst);
+      const inst = learnInstance(instances(), layout, m.channel, m.note);
       state.learning = null;
       state.unmatched = null;
-      saveInstances();
+      try {
+        state.config = await backend.setDevices([...instances(), inst]);
+        log(`${inst.name} を登録しました（Pad 1 = ノート ${m.note}）`, 'info');
+      } catch (e) {
+        toast(String(e));
+      }
       refresh();
-      log(`${inst.name} を登録しました（Pad 1 = ノート ${m.note}）`, 'info');
       return;
     }
   }
 
-  const hit = matchNote(state.instances, state.layouts, state.index, ev.portName, m.channel, m.note);
-  const raw = `${ev.portName} ch${m.channel} ノート${m.note} ${on ? 'オン' : 'オフ'} vel${m.velocity}`;
+  const hit = matchNote(instances(), state.layouts, state.index, ev.portName, m.channel, m.note);
   if (hit && hit.instance) {
     flash(hit.instance.id, hit.control.id, hit.dir, on);
-    if (on) {
-      const dir = hit.dir === 'cw' ? ' 右回し' : hit.dir === 'ccw' ? ' 左回し' : '';
-      log(`${hit.instance.name} ▸ ${hit.control.label}${dir}  (${raw})`);
-    }
     return;
   }
   if (hit && hit.unmatchedLayout && on) {
     state.unmatched = { layout: hit.unmatchedLayout, portName: ev.portName, channel: m.channel, note: m.note };
     renderBanner();
   }
-  if (on) log(raw, 'raw');
+  if (on) log(`${ev.portName} ch${m.channel} ノート${m.note}`, 'raw');
+}
+
+function describeKey(bindingKey) {
+  const [instId, rest] = bindingKey.split('/');
+  const inst = instances().find(i => i.id === instId);
+  const [controlId, dir] = rest.split(':');
+  const c = inst && state.layouts[inst.layout].controls.find(x => x.id === controlId);
+  return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}`;
+}
+
+function onFired(ev) {
+  const b = bindingOf(ev.bindingKey);
+  const action = ev.what === 'longPress' ? b?.longPress : b?.press;
+  const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
+  const name = b?.label ? `${b.label}（${shortcutText(action)}）` : shortcutText(action);
+  if (ev.error) log(`${describeKey(ev.bindingKey)}: 送れませんでした — ${ev.error}`, 'error');
+  else log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
+}
+
+// ---------- start ----------
+
+/** Stage 0 kept extra SMC-PADs in the browser storage: move them into the settings file once. */
+async function migrateOldDevices() {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem(OLD_DEVICES_KEY) ?? 'null'); } catch { old = null; }
+  if (!Array.isArray(old)) return;
+  const missing = old.filter(o => o.layout && !instances().some(i => i.id === o.id));
+  if (missing.length) {
+    state.config = await backend.setDevices([...instances(), ...missing.map(({ id, layout, name, shift, channel }) => ({ id, layout, name, shift, channel }))]);
+    log(`以前登録した機器 ${missing.length} 台を設定ファイルに移しました`, 'info');
+  }
+  try { localStorage.removeItem(OLD_DEVICES_KEY); } catch { /* storage may be unavailable */ }
 }
 
 async function main() {
@@ -261,6 +513,13 @@ async function main() {
     if (!res.ok) throw new Error(`layout ${id} could not be loaded (${res.status})`);
     state.layouts[id] = await res.json();
   }
+  const view = await backend.getConfig();
+  state.config = view.config;
+  state.configPath = view.path;
+  if (view.problem) toast(`設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`);
+  await migrateOldDevices();
+  state.trusted = await backend.accessibility(false);
+
   $('#banner .act').addEventListener('click', () => {
     state.learning = state.unmatched.layout.id;
     state.unmatched = null;
@@ -280,18 +539,18 @@ async function main() {
     { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
   ]));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !state.recording) closeMenu(); });
 
+  state.ports = await backend.ports();
+  refresh();
   if (!tauri) {
-    refresh();
-    log('アプリの外で開いているため、MIDI は受け取れません。', 'info');
+    log('アプリの外で開いているため、MIDI は受け取れません（設定は保存されません）。', 'info');
     return;
   }
-  state.ports = await tauri.core.invoke('midi_ports');
-  refresh();
   await tauri.event.listen('ports', e => { state.ports = e.payload; refresh(); });
   await tauri.event.listen('midi', e => onMidi(e.payload));
-  log('MIDI の受信を始めました。機器のボタンを押すと図が光ります。', 'info');
+  await tauri.event.listen('fired', e => onFired(e.payload));
+  log(`設定ファイル: ${state.configPath}`, 'info');
 }
 
 main().catch(e => {

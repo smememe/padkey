@@ -1,0 +1,133 @@
+//! The built-in device layouts (the same JSON the window draws) and the lookup from a MIDI note
+//! to "which device, which control". Mirrors src/js/devices.js.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use crate::config::Instance;
+
+#[derive(Debug, Deserialize)]
+pub struct Match {
+    pub port: String,
+    pub channel: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Control {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub inactive: bool,
+    pub note: Option<i32>,
+    pub note_cw: Option<i32>,
+    pub note_ccw: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Layout {
+    pub id: String,
+    #[serde(rename = "match")]
+    pub matcher: Match,
+    pub controls: Vec<Control>,
+}
+
+impl Layout {
+    pub fn port_matches(&self, port_name: &str) -> bool {
+        port_name.to_lowercase().contains(&self.matcher.port.to_lowercase())
+    }
+}
+
+const BUILT_IN: &[&str] = &[include_str!("../../src/layouts/fm1.json"), include_str!("../../src/layouts/smc-pad-pocket.json")];
+
+pub fn built_in() -> Vec<Layout> {
+    BUILT_IN
+        .iter()
+        .map(|json| serde_json::from_str(json).expect("built-in layout JSON is valid (checked by tests)"))
+        .collect()
+}
+
+/// A control that received input. `key` is the binding key without the instance:
+/// the control id, or `<id>:cw` / `<id>:ccw` for knob directions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub instance: String,
+    pub key: String,
+    /// Knobs only send note-on, so they cannot be held or long-pressed.
+    pub is_knob: bool,
+}
+
+impl Hit {
+    pub fn binding_key(&self) -> String {
+        format!("{}/{}", self.instance, self.key)
+    }
+}
+
+/// Note lookup for the current set of devices.
+pub struct Index {
+    layouts: Vec<Layout>,
+    /// For each instance (in order): layout position and note -> (control key, is_knob).
+    entries: Vec<(Instance, usize, HashMap<i32, (String, bool)>)>,
+}
+
+impl Index {
+    pub fn new(layouts: Vec<Layout>, instances: &[Instance]) -> Self {
+        let mut entries = Vec::new();
+        for inst in instances {
+            let Some(li) = layouts.iter().position(|l| l.id == inst.layout) else { continue };
+            let mut notes = HashMap::new();
+            for c in layouts[li].controls.iter().filter(|c| !c.inactive) {
+                if c.kind == "knob" {
+                    if let (Some(cw), Some(ccw)) = (c.note_cw, c.note_ccw) {
+                        notes.insert(cw + inst.shift, (format!("{}:cw", c.id), true));
+                        notes.insert(ccw + inst.shift, (format!("{}:ccw", c.id), true));
+                    }
+                } else if let Some(n) = c.note {
+                    notes.insert(n + inst.shift, (c.id.clone(), false));
+                }
+            }
+            entries.push((inst.clone(), li, notes));
+        }
+        Index { layouts, entries }
+    }
+
+    pub fn find(&self, port_name: &str, channel: u8, note: u8) -> Option<Hit> {
+        for (inst, li, notes) in &self.entries {
+            let layout = &self.layouts[*li];
+            if !layout.port_matches(port_name) {
+                continue;
+            }
+            let want = inst.channel.or(layout.matcher.channel);
+            if want.is_some_and(|w| w != channel) {
+                continue;
+            }
+            if let Some((key, is_knob)) = notes.get(&(note as i32)) {
+                return Some(Hit { instance: inst.id.clone(), key: key.clone(), is_knob: *is_knob });
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    #[test]
+    fn finds_fm1_and_both_smc_pads() {
+        let mut devices = Config::default().devices;
+        devices.push(Instance { id: "smc-2".into(), layout: "smc-pad-pocket".into(), name: "2".into(), shift: 16, channel: None });
+        let idx = Index::new(built_in(), &devices);
+        assert_eq!(idx.find("FM-1", 1, 41).unwrap().binding_key(), "fm1/btn.FX");
+        let knob = idx.find("FM-1", 1, 97).unwrap();
+        assert_eq!((knob.binding_key().as_str(), knob.is_knob), ("fm1/knob.KNOB1:ccw", true));
+        let port = "SINCO SMC-PAD Pocket-Master";
+        assert_eq!(idx.find(port, 10, 36).unwrap().binding_key(), "smc-1/pad.1");
+        assert_eq!(idx.find(port, 10, 55).unwrap().binding_key(), "smc-2/pad.4");
+        assert_eq!(idx.find("SINCO SMC-PAD Pocket-Private", 10, 36), None);
+        assert_eq!(idx.find("FM-1", 2, 41), None);
+        assert_eq!(idx.find("T16+3", 1, 41), None);
+    }
+}

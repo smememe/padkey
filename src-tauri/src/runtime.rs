@@ -1,0 +1,181 @@
+//! The running part: settings, note lookup and the engine behind one lock, plus the timer
+//! thread that fires long presses. MIDI comes in on midir's threads; key events go out from here.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
+use crate::engine::{Engine, Fired, KeyEvent};
+use crate::layouts::{self, Index};
+use crate::sender;
+
+pub struct Runtime {
+    pub config: Config,
+    path: PathBuf,
+    index: Index,
+    engine: Engine,
+    /// Bindings in use (the common profile for now; app-specific profiles come in stage 2).
+    profile: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FiredEvent {
+    binding_key: String,
+    what: &'static str,
+    error: Option<String>,
+}
+
+pub struct Shared {
+    pub rt: Mutex<Runtime>,
+    wake: Condvar,
+    app: AppHandle,
+}
+
+impl Runtime {
+    pub fn load(path: PathBuf) -> (Runtime, Option<String>) {
+        let (config, problem) = match config::load(&path) {
+            Ok(c) => (c, None),
+            // A broken file is kept as it is (not overwritten) until the user changes something.
+            Err(e) => (Config::default(), Some(e)),
+        };
+        let index = Index::new(layouts::built_in(), &config.devices);
+        (Runtime { config, path, index, engine: Engine::default(), profile: COMMON_PROFILE.into() }, problem)
+    }
+
+    fn binding(&self, key: &str) -> Option<&Binding> {
+        self.config.profile(&self.profile)?.bindings.get(key)
+    }
+
+    fn commit(&mut self, next: Config) -> Result<(), String> {
+        config::save(&self.path, &next)?;
+        self.config = next;
+        self.index = Index::new(layouts::built_in(), &self.config.devices);
+        Ok(())
+    }
+
+    pub fn path(&self) -> &PathBuf {
+        &self.path
+    }
+}
+
+impl Shared {
+    pub fn new(app: AppHandle, rt: Runtime) -> Arc<Shared> {
+        let shared = Arc::new(Shared { rt: Mutex::new(rt), wake: Condvar::new(), app });
+        let s = shared.clone();
+        thread::Builder::new()
+            .name("padkey-long-press".into())
+            .spawn(move || s.timer_loop())
+            .expect("failed to start the long-press timer");
+        shared
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Runtime> {
+        // A panic while holding the lock must not stop the input from working.
+        self.rt.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Called for every note-on / note-off from any port.
+    pub fn on_note(&self, port_name: &str, channel: u8, note: u8, on: bool) {
+        let mut rt = self.lock();
+        let Some(hit) = rt.index.find(port_name, channel, note) else { return };
+        let key = hit.binding_key();
+        let long_ms = rt.config.long_press_ms;
+        let binding = rt.binding(&key).cloned();
+        let (events, fired) = if on {
+            rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms)
+        } else {
+            rt.engine.release(&key)
+        };
+        let held = rt.engine.held_modifiers();
+        drop(rt);
+        if on {
+            self.wake.notify_all(); // a long press may have started
+        }
+        self.send(&key, &events, &held, fired);
+    }
+
+    fn send(&self, key: &str, events: &[KeyEvent], held: &[crate::keymap::Modifier], fired: Option<Fired>) {
+        if events.is_empty() && fired.is_none() {
+            return;
+        }
+        let error = sender::post(events, held).err();
+        if let Some(e) = &error {
+            eprintln!("PadKey: {e}");
+        }
+        if let Some(f) = fired {
+            let what = match f {
+                Fired::Press => "press",
+                Fired::LongPress => "longPress",
+                Fired::HoldStart => "holdStart",
+                Fired::HoldEnd => "holdEnd",
+            };
+            let _ = self.app.emit("fired", FiredEvent { binding_key: key.to_string(), what, error });
+        }
+    }
+
+    fn timer_loop(&self) {
+        let mut rt = self.lock();
+        loop {
+            let wait = match rt.engine.next_deadline() {
+                Some(t) => t.saturating_duration_since(Instant::now()),
+                None => Duration::from_secs(3600),
+            };
+            if !wait.is_zero() {
+                rt = self.wake.wait_timeout(rt, wait).unwrap_or_else(|p| p.into_inner()).0;
+            }
+            let due = rt.engine.tick(Instant::now());
+            if due.is_empty() {
+                continue;
+            }
+            let held = rt.engine.held_modifiers();
+            drop(rt);
+            for (key, events) in due {
+                self.send(&key, &events, &held, Some(Fired::LongPress));
+            }
+            rt = self.lock();
+        }
+    }
+
+    pub fn set_binding(&self, key: String, binding: Option<Binding>) -> Result<Config, String> {
+        if let Some(b) = &binding {
+            config::validate_binding(&key, b)?;
+        }
+        let mut rt = self.lock();
+        let released = rt.engine.release_all();
+        let held = rt.engine.held_modifiers();
+        let mut next = rt.config.clone();
+        let profile = rt.profile.clone();
+        let bindings = &mut next.profile_mut(&profile).ok_or("プロファイルが見つかりません")?.bindings;
+        match binding.filter(|b| !b.is_empty()) {
+            Some(b) => {
+                bindings.insert(key, b);
+            }
+            None => {
+                bindings.remove(&key);
+            }
+        }
+        rt.commit(next)?;
+        let out = rt.config.clone();
+        drop(rt);
+        let _ = sender::post(&released, &held);
+        Ok(out)
+    }
+
+    pub fn set_devices(&self, devices: Vec<Instance>) -> Result<Config, String> {
+        let mut rt = self.lock();
+        let released = rt.engine.release_all();
+        let mut next = rt.config.clone();
+        next.devices = devices;
+        rt.commit(next)?;
+        let out = rt.config.clone();
+        drop(rt);
+        let _ = sender::post(&released, &[]);
+        Ok(out)
+    }
+}
