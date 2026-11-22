@@ -10,9 +10,9 @@
 <body>
   <header class="appbar">
     <nav id="device-tabs" class="segmented" aria-label="機器"></nav>
-    <span class="profile-chip" title="アプリ別の割り当ては次の段階で追加します">プロファイル：共通</span>
+    <button id="add-device" class="icon-btn" aria-label="機器を追加" title="機器を追加" aria-haspopup="menu">＋</button>
+    <button id="profile-btn" class="dropdown" aria-haspopup="menu"><span id="profile-name">共通</span><span class="caret">▾</span></button>
     <span class="spacer"></span>
-    <button id="add-smc" class="btn-text">SMC-PAD をもう 1 台登録</button>
   </header>
 
   <div class="workspace">
@@ -35,5 +35,6 @@
       </details>
     </aside>
   </div>
+  <div id="menu" class="menu" role="menu" hidden></div>
 </body>
 </html>

@@ -8,6 +8,36 @@ const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
 const STORE_KEY = 'padkey.instances.v1';
 const LOG_MAX = 60;
 const KNOB_FLASH_MS = 180;
+// Profiles: only "共通" for now; app-specific ones come in stage 2.
+const PROFILES = [{ id: 'common', name: '共通' }];
+
+/** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
+function openMenu(anchor, items) {
+  const menu = $('#menu');
+  if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
+  menu.replaceChildren(...items.map(it => {
+    if (it.divider) { const d = document.createElement('div'); d.className = 'menu-divider'; return d; }
+    const b = document.createElement('button');
+    b.className = 'menu-item';
+    b.setAttribute('role', 'menuitem');
+    b.disabled = !!it.disabled;
+    b.innerHTML = '<span class="check"></span><span class="txt"></span>';
+    b.querySelector('.check').textContent = it.checked ? '✓' : '';
+    b.querySelector('.txt').textContent = it.label;
+    b.addEventListener('click', () => { closeMenu(); it.action?.(); });
+    return b;
+  }));
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = `${r.left}px`;
+  menu.style.top = `${r.bottom + 4}px`;
+  menu.dataset.anchor = anchor.id;
+  menu.hidden = false;
+}
+
+function closeMenu() {
+  $('#menu').hidden = true;
+}
+
 const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: 'パッド' };
 
 // Sample labels for checking the look in a browser (?demo). Real assignments come in stage 1.
@@ -27,6 +57,7 @@ const state = {
   shownId: null, // the device on screen
   userPicked: false, // true once the user chose a device with the switcher
   selectedControl: null,
+  profile: 'common',
   learning: null, // layout id while waiting for "press Pad 1"
   unmatched: null, // {layout, portName, channel, note}
 };
@@ -239,10 +270,16 @@ async function main() {
     state.unmatched = null;
     renderBanner();
   });
-  $('#add-smc').addEventListener('click', () => {
-    state.learning = 'smc-pad-pocket';
-    renderBanner();
-  });
+  $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
+    { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
+  ]));
+  $('#profile-btn').addEventListener('click', e => openMenu(e.currentTarget, [
+    ...PROFILES.map(p => ({ label: p.name, checked: p.id === state.profile, action: () => { state.profile = p.id; $('#profile-name').textContent = p.name; } })),
+    { divider: true },
+    { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
+  ]));
+  document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
 
   if (!tauri) {
     refresh();
