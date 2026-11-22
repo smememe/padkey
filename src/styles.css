@@ -140,7 +140,7 @@ button { font: inherit; cursor: pointer; }
 /* Inspector (right): the selected control, like the Stream Deck property inspector */
 .inspector { display: grid; grid-template-rows: auto 1fr auto; padding-bottom: 0; }
 .insp { overflow: auto; min-height: 0; }
-.insp-head { display: flex; align-items: baseline; gap: 10px; margin: 4px 4px 12px; }
+.insp-head { display: flex; align-items: center; gap: 10px; margin: 4px 4px 12px; font-size: 22px; line-height: 28px; }
 .insp-kind { font-size: 22px; line-height: 28px; font-weight: 400; display: inline-flex; align-items: center; gap: 8px; color: var(--g, var(--md-primary)); }
 .insp-kind::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: currentColor; }
 .insp-head.knob { --g: var(--g-knob); } .insp-head.button, .insp-head.pad { --g: var(--g-button); } .insp-head.key { --g: var(--g-key); }
@@ -164,6 +164,9 @@ button { font: inherit; cursor: pointer; }
 
 /* Assignment editor (right pane) */
 .slot { margin: 0 0 12px; padding: 12px; border-radius: 12px; background: var(--md-surface-container); }
+/* A knob's two directions share one card, split by the same line as above the long press. */
+.slot:has(+ .slot) { margin-bottom: 0; padding-bottom: 16px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.slot + .slot { border-top: 2px solid var(--md-outline-variant); padding-top: 12px; border-top-left-radius: 0; border-top-right-radius: 0; }
 .slot-title { margin-bottom: 8px; font-weight: 500; color: var(--g-knob); }
 .field { display: grid; gap: 4px; margin-bottom: 12px; }
 .field-label, .action-title { font-size: 12px; color: var(--md-on-surface-variant); }
