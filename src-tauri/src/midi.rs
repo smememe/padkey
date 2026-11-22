@@ -1,0 +1,186 @@
+//! MIDI input: watches the system's input ports, keeps a connection open to every port,
+//! and forwards each message to the window as a `midi` event. The port list goes out as
+//! a `ports` event whenever it changes.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use midir::{Ignore, MidiInput, MidiInputConnection};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+const SCAN_INTERVAL: Duration = Duration::from_millis(1000);
+const CLIENT_NAME: &str = "PadKey";
+
+#[derive(Clone, Serialize, Debug, PartialEq)]
+pub struct PortInfo {
+    /// Opaque id from the OS (CoreMIDI unique id on macOS). Two units of the same model
+    /// share a name but have different ids.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Serialize, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum MidiMessage {
+    NoteOn { channel: u8, note: u8, velocity: u8 },
+    NoteOff { channel: u8, note: u8, velocity: u8 },
+    ControlChange { channel: u8, controller: u8, value: u8 },
+    Other { bytes: Vec<u8> },
+}
+
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct MidiEvent {
+    port_id: String,
+    port_name: String,
+    message: MidiMessage,
+}
+
+/// Decodes one channel-voice message. Note-on with velocity 0 counts as note-off.
+/// Channels are 1-16.
+pub fn decode(bytes: &[u8]) -> MidiMessage {
+    match bytes {
+        [status, note, velocity, ..] if status & 0xF0 == 0x90 => {
+            let channel = (status & 0x0F) + 1;
+            if *velocity == 0 {
+                MidiMessage::NoteOff { channel, note: *note, velocity: 0 }
+            } else {
+                MidiMessage::NoteOn { channel, note: *note, velocity: *velocity }
+            }
+        }
+        [status, note, velocity, ..] if status & 0xF0 == 0x80 => MidiMessage::NoteOff {
+            channel: (status & 0x0F) + 1,
+            note: *note,
+            velocity: *velocity,
+        },
+        [status, controller, value, ..] if status & 0xF0 == 0xB0 => MidiMessage::ControlChange {
+            channel: (status & 0x0F) + 1,
+            controller: *controller,
+            value: *value,
+        },
+        _ => MidiMessage::Other { bytes: bytes.to_vec() },
+    }
+}
+
+#[derive(Default)]
+pub struct MidiState {
+    ports: Mutex<Vec<PortInfo>>,
+}
+
+impl MidiState {
+    pub fn ports(&self) -> Vec<PortInfo> {
+        self.ports.lock().map(|p| p.clone()).unwrap_or_default()
+    }
+}
+
+/// Starts the background scanner. It never returns an error to the caller: problems are
+/// logged and retried on the next scan.
+pub fn start(app: AppHandle, state: Arc<MidiState>) {
+    thread::Builder::new()
+        .name("padkey-midi-scan".into())
+        .spawn(move || scan_loop(app, state))
+        .expect("failed to start the MIDI scan thread");
+}
+
+fn scan_loop(app: AppHandle, state: Arc<MidiState>) {
+    let mut connections: HashMap<String, MidiInputConnection<()>> = HashMap::new();
+    loop {
+        match list_ports() {
+            Ok(found) => {
+                // Close connections whose port has gone.
+                connections.retain(|id, _| found.iter().any(|(p, _)| &p.id == id));
+                for (info, port) in &found {
+                    if connections.contains_key(&info.id) {
+                        continue;
+                    }
+                    match connect(&app, info.clone(), port) {
+                        Ok(conn) => {
+                            connections.insert(info.id.clone(), conn);
+                        }
+                        Err(e) => eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name),
+                    }
+                }
+                let infos: Vec<PortInfo> = found.into_iter().map(|(i, _)| i).collect();
+                let changed = {
+                    let mut current = state.ports.lock().expect("port list lock poisoned");
+                    let changed = *current != infos;
+                    *current = infos.clone();
+                    changed
+                };
+                if changed {
+                    if let Err(e) = app.emit("ports", &infos) {
+                        eprintln!("PadKey: could not send the port list to the window: {e}");
+                    }
+                }
+            }
+            Err(e) => eprintln!("PadKey: could not list MIDI ports: {e}"),
+        }
+        thread::sleep(SCAN_INTERVAL);
+    }
+}
+
+fn list_ports() -> Result<Vec<(PortInfo, midir::MidiInputPort)>, String> {
+    let input = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for port in input.ports() {
+        let name = input.port_name(&port).map_err(|e| e.to_string())?;
+        out.push((PortInfo { id: port.id(), name }, port));
+    }
+    Ok(out)
+}
+
+fn connect(
+    app: &AppHandle,
+    info: PortInfo,
+    port: &midir::MidiInputPort,
+) -> Result<MidiInputConnection<()>, String> {
+    let mut input = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
+    input.ignore(Ignore::All); // SysEx, timing and active sensing are not needed.
+    let app = app.clone();
+    let port_name = info.name.clone();
+    input
+        .connect(
+            port,
+            &format!("{CLIENT_NAME} in"),
+            move |_stamp, bytes, _| {
+                let event = MidiEvent {
+                    port_id: info.id.clone(),
+                    port_name: info.name.clone(),
+                    message: decode(bytes),
+                };
+                if let Err(e) = app.emit("midi", &event) {
+                    eprintln!("PadKey: could not forward a MIDI message: {e}");
+                }
+            },
+            (),
+        )
+        .map_err(|e| format!("{e} ({port_name})"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_on_and_off() {
+        assert_eq!(decode(&[0x99, 36, 1]), MidiMessage::NoteOn { channel: 10, note: 36, velocity: 1 });
+        assert_eq!(decode(&[0x80, 41, 100]), MidiMessage::NoteOff { channel: 1, note: 41, velocity: 100 });
+    }
+
+    #[test]
+    fn note_on_with_zero_velocity_is_note_off() {
+        assert_eq!(decode(&[0x90, 60, 0]), MidiMessage::NoteOff { channel: 1, note: 60, velocity: 0 });
+    }
+
+    #[test]
+    fn control_change_and_other() {
+        assert_eq!(
+            decode(&[0xB2, 7, 64]),
+            MidiMessage::ControlChange { channel: 3, controller: 7, value: 64 }
+        );
+        assert_eq!(decode(&[0xF8]), MidiMessage::Other { bytes: vec![0xF8] });
+    }
+}

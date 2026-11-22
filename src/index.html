@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PadKey</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <nav id="device-tabs" class="segmented" aria-label="機器"></nav>
+    <span class="spacer"></span>
+    <button id="add-smc" class="btn-text">SMC-PAD をもう 1 台登録</button>
+  </header>
+
+  <div class="workspace">
+    <aside class="pane profiles">
+      <h2 class="pane-title">プロファイル</h2>
+      <ul class="list">
+        <li class="list-item selected"><span class="li-icon">◎</span><span>共通</span></li>
+      </ul>
+      <p class="hint">アプリ別の割り当ては次の段階で追加します。</p>
+      <div id="others" hidden>
+        <h2 class="pane-title">そのほかの MIDI 機器</h2>
+        <ul id="other-ports" class="list dense"></ul>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <div id="banner" class="banner" hidden>
+        <span class="msg"></span>
+        <button class="act btn-tonal">登録する</button>
+        <button class="cancel btn-text">やめる</button>
+      </div>
+      <div id="offline" class="offline" hidden>この機器はつながっていません</div>
+      <div id="board" class="board"></div>
+    </main>
+
+    <aside class="pane inspector">
+      <h2 class="pane-title">選んだボタン</h2>
+      <div id="inspector" class="insp"></div>
+      <details class="logbox" open>
+        <summary class="pane-title">受信ログ</summary>
+        <ul id="log" class="log"></ul>
+      </details>
+    </aside>
+  </div>
+</body>
+</html>

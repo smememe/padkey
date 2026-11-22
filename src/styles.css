@@ -1,0 +1,125 @@
+/* Material 3 dark scheme (baseline tonal palette). Light mode is not offered on purpose. */
+:root {
+  --md-primary: #d0bcff;
+  --md-on-primary: #381e72;
+  --md-primary-container: #4f378b;
+  --md-on-primary-container: #eaddff;
+  --md-secondary-container: #4a4458;
+  --md-on-secondary-container: #e8def8;
+  --md-tertiary: #efb8c8;
+  --md-surface: #141218;
+  --md-surface-container-lowest: #0f0d13;
+  --md-surface-container-low: #1d1b20;
+  --md-surface-container: #211f26;
+  --md-surface-container-high: #2b2930;
+  --md-surface-container-highest: #36343b;
+  --md-on-surface: #e6e0e9;
+  --md-on-surface-variant: #cac4d0;
+  --md-outline: #938f99;
+  --md-outline-variant: #49454f;
+  --md-error: #f2b8b5;
+  --ok: #7fd8a6;
+  --hit: var(--md-primary);
+  --hit-fill: rgba(208, 188, 255, .28);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-rows: 56px 1fr;
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font: 14px/20px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  letter-spacing: .01em;
+  overflow: hidden;
+}
+button { font: inherit; cursor: pointer; }
+
+/* Top app bar */
+.appbar { display: flex; align-items: center; gap: 20px; padding: 0 16px 0 12px; background: var(--md-surface-container); }
+.spacer { flex: 1; }
+
+/* Segmented buttons (device switcher) */
+.segmented { display: flex; border: 1px solid var(--md-outline); border-radius: 20px; overflow: hidden; height: 40px; }
+.segmented button {
+  display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 0; border-left: 1px solid var(--md-outline);
+  background: transparent; color: var(--md-on-surface); font-weight: 500; letter-spacing: .01em;
+}
+.segmented button:first-child { border-left: 0; }
+.segmented button[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.segmented button:hover { background: rgba(230, 224, 233, .08); }
+.segmented button[aria-pressed="true"]:hover { background: #544e62; }
+.segmented .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--md-outline-variant); }
+.segmented .on .dot { background: var(--ok); }
+.segmented .off { color: var(--md-on-surface-variant); }
+
+.btn-text { height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; color: var(--md-primary); font-weight: 500; }
+.btn-text:hover { background: rgba(208, 188, 255, .08); }
+.btn-tonal { height: 40px; padding: 0 24px; border: 0; border-radius: 20px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 500; }
+
+/* Three columns: profiles | device | assignments (TourBox Console style) */
+.workspace { display: grid; grid-template-columns: 200px minmax(0, 1fr) 280px; gap: 12px; padding: 12px; min-height: 0; }
+.pane { background: var(--md-surface-container-low); border-radius: 16px; padding: 12px; overflow: auto; min-height: 0; }
+.pane-title { margin: 4px 4px 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--md-on-surface-variant); }
+.list { list-style: none; margin: 0 0 8px; padding: 0; }
+.list-item { display: flex; gap: 12px; align-items: center; height: 48px; padding: 0 16px; border-radius: 24px; }
+.list-item.selected { background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 500; }
+.li-icon { font-size: 16px; }
+.list.dense li { padding: 4px 16px; color: var(--md-on-surface-variant); font-size: 12px; }
+.hint { margin: 4px 16px 20px; font-size: 12px; line-height: 16px; color: var(--md-on-surface-variant); }
+
+/* Device stage */
+.stage { display: grid; grid-template-rows: auto auto 1fr; position: relative; min-height: 0; background: var(--md-surface-container-lowest); border-radius: 16px; overflow: hidden; }
+.banner { display: flex; gap: 12px; align-items: center; padding: 12px 16px; background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.banner .msg { flex: 1; }
+.offline { margin: 16px 20px 0; justify-self: start; height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--md-outline-variant); border-radius: 8px; font-size: 13px; color: var(--md-on-surface-variant); }
+.board { display: grid; place-items: center; padding: 16px 24px 24px; min-height: 0; overflow: auto; }
+.board.disconnected .layout { opacity: .4; }
+.layout { width: 100%; height: auto; max-height: 100%; display: block; }
+.layout.smc-pad-pocket { max-width: 520px; }
+
+/* Device drawing */
+.shape { fill: none; stroke: var(--md-outline); }
+.shape.body { stroke-width: 2.5; fill: var(--md-surface-container); }
+.shape.group { stroke: var(--md-outline-variant); stroke-width: 1; }
+.shape.dashed { stroke: var(--md-outline-variant); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.shape-text { fill: var(--md-on-surface-variant); font-size: 13px; }
+.control { cursor: pointer; }
+.control .face { fill: var(--md-surface-container-high); stroke: var(--md-outline); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
+.control.knob .face { stroke-width: 2; }
+.control .pointer { stroke: var(--md-on-surface-variant); stroke-width: 2; }
+.control text { pointer-events: none; }
+.control .name { fill: var(--md-on-surface); font-size: 12px; }
+.control .name.dim { fill: var(--md-on-surface-variant); opacity: .7; }
+.control .caption { fill: var(--md-on-surface-variant); font-size: 10px; }
+.control .assign { fill: var(--md-on-surface); font-weight: 600; }
+.control .assign.empty { fill: var(--md-outline-variant); font-weight: 400; }
+.control.knob .caption { display: none; }
+.control .arrow { fill: var(--md-outline-variant); }
+.control.inactive { cursor: default; }
+.control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
+.control:not(.inactive):hover .face { stroke: var(--md-on-surface); }
+.control.selected .face { stroke: var(--md-tertiary); stroke-width: 3; }
+.control.hit .face { fill: var(--hit-fill); stroke: var(--hit); stroke-width: 3; }
+.control .arrow.hit { fill: var(--hit); }
+
+/* Inspector (right): the selected control, like the Stream Deck property inspector */
+.inspector { display: grid; grid-template-rows: auto 1fr auto; padding-bottom: 0; }
+.insp { overflow: auto; min-height: 0; }
+.insp-head { display: flex; align-items: baseline; gap: 10px; margin: 4px 4px 12px; }
+.insp-kind { font-size: 12px; color: var(--md-primary); font-weight: 500; }
+.insp-name { font-size: 22px; line-height: 28px; }
+.insp-row { display: grid; grid-template-columns: 72px 1fr; grid-template-rows: auto auto; column-gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--md-surface-container-high); }
+.insp-k { grid-row: 1 / 3; align-self: center; color: var(--md-on-surface-variant); }
+.insp-v { font-size: 16px; line-height: 24px; }
+.insp-n { font-size: 12px; color: var(--md-on-surface-variant); }
+.empty-state { margin: 8px 4px; color: var(--md-on-surface-variant); font-size: 13px; line-height: 20px; }
+.logbox { border-top: 1px solid var(--md-outline-variant); margin: 8px -12px 0; padding: 8px 12px 12px; max-height: 210px; overflow: auto; }
+.logbox summary { cursor: pointer; list-style: none; }
+.log { list-style: none; margin: 0; padding: 0; }
+.log li { font: 11px/18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--md-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log li.raw { color: var(--md-on-surface-variant); }
+.log li.info { color: var(--md-primary); }
+.log li.error { color: var(--md-error); }
