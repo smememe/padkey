@@ -68,7 +68,6 @@ function refresh() {
   renderTabs();
   renderStage();
   renderInspector();
-  renderOthers();
   renderBanner();
 }
 
@@ -142,16 +141,6 @@ function markSelected() {
   document.querySelectorAll('.selected[data-control]').forEach(e => e.classList.remove('selected'));
   if (!state.selectedControl) return;
   document.querySelectorAll(`[data-control="${CSS.escape(state.selectedControl)}"]`).forEach(e => e.classList.add('selected'));
-}
-
-function renderOthers() {
-  const others = state.ports.filter(p => !Object.values(state.layouts).some(l => isModelPort(l, p.name)));
-  $('#other-ports').replaceChildren(...others.map(p => {
-    const li = document.createElement('li');
-    li.textContent = p.name;
-    return li;
-  }));
-  $('#others').hidden = others.length === 0;
 }
 
 function renderBanner() {
