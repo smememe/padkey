@@ -26,7 +26,7 @@
   --g-key: #efb8c8;
   /* Device body, and the colour of the selected control (a deeper purple than the group colours). */
   --body: #3b3842;
-  --select: #8b5cf6;
+  --select: #6d28d9;
   --hit: var(--md-primary);
   --hit-fill: rgba(208, 188, 255, .28);
   color-scheme: dark;
@@ -132,7 +132,7 @@ button { font: inherit; cursor: pointer; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):hover .face { stroke: var(--g); }
 .control.selected .face { stroke: var(--select); stroke-width: 4; }
-.control.selected { filter: drop-shadow(0 0 5px rgba(139, 92, 246, .8)); }
+.control.selected { filter: drop-shadow(0 0 6px rgba(109, 40, 217, .9)); }
 .control.hit .face { fill: var(--g); stroke: var(--g); stroke-width: 3; }
 .control.hit .assign, .control.hit .caption { fill: #1a1a1a; }
 .control.hit .pointer { stroke: #1a1a1a; }

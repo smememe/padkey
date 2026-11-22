@@ -254,7 +254,7 @@ function slotEditor(key, n, isKnob) {
 
   const name = document.createElement('label');
   name.className = 'field';
-  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40" placeholder="図に出す名前（空ならショートカット）">';
+  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40">';
   const input = name.querySelector('input');
   input.value = b.label ?? '';
   input.addEventListener('change', () => save(key, { ...b, label: input.value.trim() || undefined }));
