@@ -129,7 +129,7 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
                 return Err("マクロの中にマクロは入れられません".into());
             }
             if steps.is_empty() || steps.len() > SEQUENCE_MAX {
-                return Err(format!("マクロの手順は 1〜{SEQUENCE_MAX} 個です"));
+                return Err(format!("マクロのアクションは 1〜{SEQUENCE_MAX} 個です"));
             }
             for s in steps {
                 if matches!(s, Action::Key { hold: true, .. }) {

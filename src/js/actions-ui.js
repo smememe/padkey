@@ -298,7 +298,7 @@ function sequenceEditor(action, commit, ctx) {
       sel.append(o);
     }
     sel.addEventListener('change', () => setStep(i, blankAction(sel.value)));
-    head.append(el('span', 'step-no', String(i + 1)), sel);
+    head.append(el('span', 'step-no', `アクション ${i + 1}`), el('span', 'spacer'));
     const move = (d) => {
       const next = [...steps];
       [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -308,9 +308,9 @@ function sequenceEditor(action, commit, ctx) {
     up.disabled = i === 0;
     const down = iconButton('<svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 10l5 5 5-5z"/></svg>', '下へ', () => move(1));
     down.disabled = i === steps.length - 1;
-    const del = iconButton(ICON_CLOSE, 'この手順を消す', () => commit({ ...action, steps: steps.filter((_, j) => j !== i) }));
+    const del = iconButton(ICON_CLOSE, 'このアクションを消す', () => commit({ ...action, steps: steps.filter((_, j) => j !== i) }));
     head.append(up, down, del);
-    li.append(head);
+    li.append(head, sel);
     li.append(actionBody(step, {
       ...ctx,
       allowHold: false,
@@ -321,7 +321,7 @@ function sequenceEditor(action, commit, ctx) {
     list.append(li);
   });
   out.push(list);
-  const add = el('button', 'btn-text small-btn', '＋ 手順を追加');
+  const add = el('button', 'btn-text small-btn', '＋ アクションを追加');
   add.addEventListener('click', () => commit({ ...action, steps: [...steps, blankAction('key')] }));
   out.push(add);
   out.push(tryButton(action, ctx));

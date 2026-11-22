@@ -73,6 +73,7 @@ const state = {
   trusted: true, // Accessibility permission (macOS)
   recording: null, // AbortController while a shortcut is being recorded
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
+  openLong: new Set(), // binding keys whose long-press section the user opened
 };
 
 const $ = sel => document.querySelector(sel);
@@ -279,14 +280,35 @@ function slotEditor(key, n, isKnob) {
   }));
 
   if (!isKnob) {
-    card.append(actionEditor({
+    // Folded at first; open when a long press is set or being set, or the user opened it.
+    const fold = document.createElement('details');
+    fold.className = 'long-fold';
+    fold.open = !!b.longPress || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
+    const summary = document.createElement('summary');
+    // Same look as the profile switcher: the name with a down triangle to its right.
+    summary.innerHTML = '<span>アクション（長押し）</span><svg class="caret" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
+    fold.append(summary);
+    fold.addEventListener('toggle', () => {
+      if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
+    });
+    const editor = actionEditor({
       key, which: 'longPress',
-      title: 'アクション（長押し）',
+      title: null,
       action: b.longPress,
       allowHold: false,
       disabled: b.press?.hold ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       onChange: a => save(key, { ...b, longPress: a ?? undefined }),
-    }));
+    });
+    // The clear button sits on the summary line instead of a separate, empty title row.
+    const head = editor.querySelector('.action-head');
+    const clear = head?.querySelector('.icon-small');
+    if (clear) {
+      clear.addEventListener('click', e => e.preventDefault()); // do not fold
+      summary.append(clear);
+    }
+    head?.remove();
+    fold.append(editor);
+    card.append(fold);
   }
   return card;
 }

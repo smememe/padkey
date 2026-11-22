@@ -55,7 +55,7 @@ pub fn run(action: &Action) -> Result<(), String> {
         }
         Action::Sequence { steps } => {
             for (i, step) in steps.iter().enumerate() {
-                run(step).map_err(|e| format!("{} 番目の手順: {e}", i + 1))?;
+                run(step).map_err(|e| format!("アクション {}: {e}", i + 1))?;
                 if !matches!(step, Action::Wait { .. }) {
                     thread::sleep(STEP_GAP);
                 }

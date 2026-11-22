@@ -205,7 +205,9 @@ button { font: inherit; cursor: pointer; }
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .step { padding: 8px; border-radius: 8px; background: var(--md-surface-container-high); display: grid; gap: 8px; }
 .step-head { display: flex; align-items: center; gap: 4px; }
-.step-no { width: 20px; color: var(--md-on-surface-variant); font-size: 12px; text-align: center; }
+.step-no { flex: none; margin: 0 4px 0 2px; color: var(--md-on-surface-variant); font-size: 12px; white-space: nowrap; }
+.step-type { min-width: 0; width: 100%; }
+.step-head .spacer { flex: 1; }
 .step-type { flex: 1; height: 32px; padding: 0 8px; border: 1px solid var(--md-outline); border-radius: 4px; background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; }
 .icon-small:disabled { opacity: .35; cursor: default; }
 .insp { overflow-x: hidden; }
@@ -214,3 +216,11 @@ button { font: inherit; cursor: pointer; }
 .open-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
 .open-name.empty { font-size: 13px; color: var(--md-on-surface-variant); }
 .text-input.path { font-size: 12px; color: var(--md-on-surface-variant); }
+/* Long press: folded at first */
+.long-fold { margin-top: 2px; border-top: 1px solid var(--md-outline-variant); padding-top: 10px; }
+.long-fold > summary { display: flex; align-items: center; gap: 2px; min-height: 36px; cursor: pointer; list-style: none; font-size: 15px; font-weight: 500; color: var(--md-on-surface); }
+.long-fold > summary::-webkit-details-marker { display: none; }
+.long-fold > summary .caret { fill: var(--md-on-surface-variant); transition: transform .12s; }
+.long-fold[open] > summary .caret { transform: rotate(180deg); }
+.long-fold > .action { border-top: 0; padding-top: 4px; }
+.long-fold > summary .icon-small { margin-left: auto; }
