@@ -73,19 +73,34 @@ export function renderLayout(layout, assigned) {
       const cx = c.x + c.w / 2;
       if (text) g.classList.add('assigned');
       {
-        // Buttons, keys and pads: assignment in the middle, the printed name small at
-        // the bottom (the macropad firmware ignores the printed functions such as FX or HOME).
+        // Buttons, keys and pads. Unassigned: the printed name (FX, PLAY / STOP, F3, Pad 1…)
+        // small at the bottom. Assigned: only the assignment, centred, with the name hidden
+        // (the macropad firmware ignores the printed functions anyway).
         const big = c.kind === 'pad';
-        const lines = (c.caption ?? c.label).split('\n');
-        const lineH = lines.length > 2 ? 9 : 11;
-        const bottom = c.y + c.h - (big ? 14 : 10);
-        // The assignment sits centred in the space above the caption lines.
-        const top = c.y + (big ? 0 : 2), captionTop = bottom - (lines.length - 1) * lineH - 6;
-        if (text) g.append(fitted(cx, big ? c.y + c.h * 0.45 : (top + captionTop) / 2, text, c.w - 6, big ? 18 : (lines.length > 2 ? 10 : 12), 'assign'));
-        lines.forEach((line, n) => {
-          const y = bottom - (lines.length - 1 - n) * lineH;
-          g.append(fitted(cx, y, line, c.w - 4, big ? 11 : 10, 'caption', 7));
-        });
+        if (text) {
+          const size = big ? 18 : 12, maxW = c.w - 6;
+          const one = fit(text, maxW, size);
+          const chars = [...text];
+          if (one.text === text || chars.length < 2 || c.h < 30) {
+            g.append(fitted(cx, c.y + c.h / 2, text, maxW, size, 'assign'));
+          } else {
+            // Too long for one line: break it in the middle and use two lines.
+            const half = Math.ceil(chars.length / 2);
+            const [a, b] = [chars.slice(0, half).join(''), chars.slice(half).join('')];
+            const lh = big ? 20 : 13;
+            const ta = fitted(cx, c.y + c.h / 2 - lh / 2, a, maxW, size - 1, 'assign');
+            const tb = fitted(cx, c.y + c.h / 2 + lh / 2, b, maxW, size - 1, 'assign');
+            ta.append(el('title', {}, text));
+            g.append(ta, tb);
+          }
+        } else {
+          const lines = (c.caption ?? c.label).split('\n');
+          const lineH = lines.length > 2 ? 9 : 11;
+          const bottom = c.y + c.h - (big ? 14 : 10);
+          lines.forEach((line, n) => {
+            g.append(fitted(cx, bottom - (lines.length - 1 - n) * lineH, line, c.w - 4, big ? 11 : 10, 'caption', 7));
+          });
+        }
       }
     }
     svg.append(g);
