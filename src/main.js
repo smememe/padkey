@@ -185,6 +185,27 @@ function selectControl(id) {
   renderInspector();
 }
 
+/**
+ * Pressing a control on the unit opens its assignment: switches to that device and selects the
+ * control. Not while a shortcut is being recorded or a text field is being typed in, so the
+ * edit in progress is not lost.
+ */
+function jumpTo(instanceId, controlId) {
+  if (state.recording) return;
+  if (document.activeElement?.matches('input, textarea')) return;
+  if (instanceId !== state.shownId) {
+    state.shownId = instanceId;
+    state.userPicked = true;
+    state.selectedControl = controlId;
+    refresh();
+    return;
+  }
+  if (state.selectedControl === controlId) return;
+  state.selectedControl = controlId;
+  markSelected();
+  renderInspector();
+}
+
 function markSelected() {
   document.querySelectorAll('.selected[data-control]').forEach(e => e.classList.remove('selected'));
   if (!state.selectedControl) return;
@@ -459,6 +480,7 @@ async function onMidi(ev) {
 
   const hit = matchNote(instances(), state.layouts, state.index, ev.portName, m.channel, m.note);
   if (hit && hit.instance) {
+    if (on) jumpTo(hit.instance.id, hit.control.id);
     flash(hit.instance.id, hit.control.id, hit.dir, on);
     return;
   }
