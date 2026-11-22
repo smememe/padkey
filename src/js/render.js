@@ -80,8 +80,13 @@ export function renderLayout(layout, assigned) {
         // Square buttons, keys and pads: assignment in the middle, the printed name small at
         // the bottom (the macropad firmware ignores the printed functions such as FX or HOME).
         const big = c.kind === 'pad';
-        if (text) g.append(fitted(cx, c.y + c.h * (big ? 0.45 : 0.42), text, c.w - 6, big ? 18 : 12, 'assign'));
-        g.append(fitted(cx, c.y + c.h - (big ? 14 : 10), c.label, c.w - 4, big ? 11 : 10, 'caption', 7));
+        const twoLines = (c.caption ?? '').includes('\n');
+        if (text) g.append(fitted(cx, c.y + c.h * (big ? 0.45 : twoLines ? 0.34 : 0.42), text, c.w - 6, big ? 18 : 12, 'assign'));
+        const lines = (c.caption ?? c.label).split('\n');
+        lines.forEach((line, n) => {
+          const y = c.y + c.h - (big ? 14 : 10) - (lines.length - 1 - n) * 11;
+          g.append(fitted(cx, y, line, c.w - 4, big ? 11 : 10, 'caption', 7));
+        });
       }
     }
     svg.append(g);
