@@ -48,6 +48,7 @@ pub fn run(action: &Action) -> Result<(), String> {
         Action::Menu { path } => sender::press_menu(path),
         Action::Mouse { x, y, button, clicks, restore } => sender::click(*x, *y, *button, *clicks, *restore),
         Action::Text { text } => sender::type_text(text),
+        Action::Open { target } => sender::open_target(target),
         Action::Wait { ms } => {
             thread::sleep(Duration::from_millis(*ms as u64));
             Ok(())

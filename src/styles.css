@@ -211,3 +211,6 @@ button { font: inherit; cursor: pointer; }
 .insp { overflow-x: hidden; }
 .shortcut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step, .step > *, .action, .action-body, .action-body > * { min-width: 0; }
+.open-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.open-name.empty { font-size: 13px; color: var(--md-on-surface-variant); }
+.text-input.path { font-size: 12px; color: var(--md-on-surface-variant); }

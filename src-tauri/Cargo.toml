@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 midir = "0.11.1"
+tauri-plugin-dialog = "2.8.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25.0"

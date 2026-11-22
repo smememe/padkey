@@ -17,6 +17,25 @@ pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     norm(actual) == norm(wanted)
 }
 
+/// Opens an application, file or folder like a double-click (`open` on macOS).
+pub fn open_target(target: &str) -> Result<(), String> {
+    let path = std::path::Path::new(target);
+    if path.is_absolute() && !path.exists() {
+        return Err(format!("見つかりません: {target}"));
+    }
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("/usr/bin/open").arg(target).status();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd").args(["/C", "start", "", target]).status();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let status = std::process::Command::new("xdg-open").arg(target).status();
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("開けませんでした ({target}, 終了コード {s})")),
+        Err(e) => Err(format!("開けませんでした ({target}): {e}")),
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;

@@ -22,6 +22,7 @@ const backend = tauri ? {
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
   tryAction: (action, delayMs) => tauri.core.invoke('try_action', { action, delayMs }),
+  pickPath: () => tauri.core.invoke('pick_path'),
 } : (() => {
   const demo = new URLSearchParams(location.search).has('demo');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
@@ -50,6 +51,7 @@ const backend = tauri ? {
     ports: async () => [],
     mousePosition: async () => [640, 400],
     tryAction: async () => { throw new Error('ブラウザ表示では実行できません'); },
+    pickPath: async () => '/Applications/TextEdit.app',
   };
 })();
 

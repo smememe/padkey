@@ -8,6 +8,7 @@ export const ACTION_TYPES = [
   { id: 'menu', name: 'メニュー' },
   { id: 'mouse', name: 'マウス' },
   { id: 'text', name: 'テキスト' },
+  { id: 'open', name: '開く' },
   { id: 'sequence', name: 'マクロ' },
 ];
 const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
@@ -19,6 +20,7 @@ export function blankAction(type) {
     case 'menu': return { type: 'menu', path: [] };
     case 'mouse': return { type: 'mouse', x: null, y: null, button: 'left', clicks: 1, restore: true };
     case 'text': return { type: 'text', text: '' };
+    case 'open': return { type: 'open', target: '' };
     case 'wait': return { type: 'wait', ms: 300 };
     case 'sequence': return { type: 'sequence', steps: [] };
     default: throw new Error('unknown action type ' + type);
@@ -33,6 +35,7 @@ export function isComplete(a) {
     case 'menu': return a.path.length > 0 && a.path.every(p => p.trim());
     case 'mouse': return Number.isFinite(a.x) && Number.isFinite(a.y);
     case 'text': return a.text.length > 0;
+    case 'open': return a.target.trim().length > 0;
     case 'wait': return Number.isFinite(a.ms) && a.ms >= 0;
     case 'sequence': return a.steps.length > 0 && a.steps.every(isComplete);
     default: return false;
@@ -47,10 +50,17 @@ export function actionText(a) {
     case 'menu': return a.path[a.path.length - 1] ?? '';
     case 'mouse': return a.button === 'right' ? '右クリック' : a.clicks > 1 ? 'ダブルクリック' : 'クリック';
     case 'text': return a.text.replace(/\s+/g, ' ');
+    case 'open': return openName(a.target);
     case 'wait': return `${a.ms / 1000} 秒待つ`;
     case 'sequence': return `マクロ ${a.steps.length}`;
     default: return '';
   }
+}
+
+/** "TextEdit" for /Applications/TextEdit.app, "memo.txt" for a file path. */
+export function openName(target) {
+  const last = target.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? target;
+  return last.replace(/\.app$/i, '');
 }
 
 const el = (tag, cls, text) => {
@@ -87,6 +97,7 @@ export function actionBody(action, ctx, { inSequence = false } = {}) {
   if (action.type === 'menu') box.append(...menuEditor(action, commit, ctx, inSequence));
   if (action.type === 'mouse') box.append(...mouseEditor(action, commit, ctx, inSequence));
   if (action.type === 'text') box.append(...textEditor(action, commit, ctx, inSequence));
+  if (action.type === 'open') box.append(...openEditor(action, commit, ctx, inSequence));
   if (action.type === 'wait') box.append(...waitEditor(action, commit));
   if (action.type === 'sequence') box.append(...sequenceEditor(action, commit, ctx));
   return box;
@@ -222,6 +233,31 @@ function textEditor(action, commit, ctx, inSequence) {
   area.setAttribute('aria-label', '入力するテキスト');
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
   const out = [area, el('p', 'hint-small', 'クリップボードを使わずに、文字として直接入力します。')];
+  if (!inSequence) out.push(tryButton(action, ctx));
+  return out;
+}
+
+function openEditor(action, commit, ctx, inSequence) {
+  const row = el('div', 'action-row');
+  const name = el('span', 'open-name' + (action.target ? '' : ' empty'), action.target ? openName(action.target) : '未選択');
+  name.title = action.target;
+  const pick = el('button', 'btn-tonal small-btn', '選ぶ…');
+  pick.addEventListener('click', async () => {
+    try {
+      const path = await ctx.backend.pickPath();
+      if (path) commit({ ...action, target: path });
+    } catch (e) {
+      ctx.toast(String(e));
+    }
+  });
+  row.append(name, pick);
+  const input = el('input', 'text-input path');
+  input.type = 'text';
+  input.value = action.target;
+  input.setAttribute('aria-label', '開くアプリかファイルの場所');
+  input.addEventListener('change', () => commit({ ...action, target: input.value.trim() }));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  const out = [row, input, el('p', 'hint-small', 'アプリ・ファイル・フォルダを、ダブルクリックしたときと同じように開きます。')];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }

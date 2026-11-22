@@ -67,6 +67,8 @@ pub enum Action {
     },
     /// Types the text (as text input, without using the clipboard).
     Text { text: String },
+    /// Opens an application, a file or a folder (a path), like double-clicking it.
+    Open { target: String },
     /// Waits inside a sequence.
     Wait { ms: u32 },
     /// Several actions in order.
@@ -77,6 +79,7 @@ pub const MENU_DEPTH_MAX: usize = 6;
 pub const TEXT_MAX: usize = 2000;
 pub const SEQUENCE_MAX: usize = 50;
 pub const WAIT_MAX_MS: u32 = 10_000;
+pub const OPEN_MAX: usize = 1024;
 
 /// Checks one action. `in_sequence`: waits are only allowed inside a sequence, and sequences
 /// do not nest.
@@ -106,6 +109,11 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         Action::Text { text } => {
             if text.is_empty() || text.chars().count() > TEXT_MAX {
                 return Err(format!("入力するテキストは 1〜{TEXT_MAX} 文字です"));
+            }
+        }
+        Action::Open { target } => {
+            if target.trim().is_empty() || target.chars().count() > OPEN_MAX {
+                return Err("開くアプリかファイルを選んでください".into());
             }
         }
         Action::Wait { ms } => {
@@ -327,6 +335,8 @@ mod tests {
         assert!(validate_action(&Action::Menu { path: vec![] }, false).is_err());
         assert!(validate_action(&Action::Sequence { steps: vec![seq.clone()] }, false).is_err());
         assert!(validate_action(&Action::Sequence { steps: vec![key("KeyA", true)] }, false).is_err());
+        validate_action(&Action::Open { target: "/Applications/TextEdit.app".into() }, false).unwrap();
+        assert!(validate_action(&Action::Open { target: " ".into() }, false).is_err());
         let mouse = Action::Mouse { x: 10.0, y: 20.0, button: MouseButton::Left, clicks: 2, restore: true };
         validate_action(&mouse, false).unwrap();
         // The JSON shape the window sends.

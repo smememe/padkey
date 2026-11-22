@@ -47,6 +47,18 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
+/// Lets the user choose an application or file for an "open" action. None when cancelled.
+#[tauri::command]
+async fn pick_path(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let dir = if cfg!(target_os = "macos") { "/Applications" } else { "" };
+    let mut dialog = app.dialog().file().set_title("開くアプリかファイルを選ぶ");
+    if !dir.is_empty() {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
+}
+
 /// The pointer position, for recording where a mouse action clicks.
 #[tauri::command]
 fn mouse_position() -> Result<(f64, f64), String> {
@@ -73,6 +85,7 @@ fn accessibility(prompt: bool) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_config_dir().map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             let (rt, problem) = Runtime::load(dir.join("config.json"));
@@ -93,7 +106,7 @@ pub fn run() {
             midi::start(app.handle().clone(), midi_state, handler);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![midi_ports, get_config, set_binding, set_devices, accessibility, mouse_position, try_action])
+        .invoke_handler(tauri::generate_handler![midi_ports, get_config, set_binding, set_devices, accessibility, mouse_position, try_action, pick_path])
         .run(tauri::generate_context!())
         .expect("error while running PadKey");
 }
