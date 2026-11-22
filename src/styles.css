@@ -19,10 +19,14 @@
   --md-outline-variant: #49454f;
   --md-error: #f2b8b5;
   --ok: #7fd8a6;
-  /* Group colours (after TourBox Console): knobs orange, buttons/pads light blue, keys green */
-  --g-knob: #f0a050; --g-knob-container: #5c3a14; --g-knob-on: #ffdcbf;
-  --g-button: #7ab8f0; --g-button-container: #17395c; --g-button-on: #d2e6ff;
-  --g-key: #7cc994; --g-key-container: #1d4a2d; --g-key-on: #c8f2d4;
+  /* Group colours (one per group, as in TourBox Console): the M3 primary / secondary / tertiary
+     of the purple scheme, so they stay in one family (本人 11-23: A 案). */
+  --g-knob: #d0bcff;
+  --g-button: #ccc2dc;
+  --g-key: #efb8c8;
+  /* Device body, and the colour of the selected control (a deeper purple than the group colours). */
+  --body: #3b3842;
+  --select: #8b5cf6;
   --hit: var(--md-primary);
   --hit-fill: rgba(208, 188, 255, .28);
   color-scheme: dark;
@@ -102,7 +106,7 @@ button { font: inherit; cursor: pointer; }
 
 /* Device drawing */
 .shape { fill: none; stroke: var(--md-outline); }
-.shape.body { stroke-width: 2.5; fill: var(--md-surface-container); }
+.shape.body { stroke-width: 2.5; fill: var(--body); }
 .shape.group { stroke: var(--md-outline-variant); stroke-width: 1; }
 .shape.dashed { stroke: var(--md-outline-variant); stroke-dasharray: 6 4; stroke-width: 1.5; }
 .shape-text { fill: var(--md-on-surface-variant); font-size: 13px; }
@@ -112,7 +116,7 @@ button { font: inherit; cursor: pointer; }
 .control { --g: var(--g-button); }
 .control.knob { --g: var(--g-knob); }
 .control.key { --g: var(--g-key); }
-.control .face { fill: #4a4a4e; stroke: color-mix(in srgb, var(--g) 55%, transparent); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
+.control .face { fill: #5a5862; stroke: color-mix(in srgb, var(--g) 55%, transparent); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
 .control.assigned .face { fill: #050505; stroke: var(--g); stroke-width: 2; }
 .control.assigned .assign { fill: #ffffff; }
 .control.assigned .pointer { stroke: #ffffff; }
@@ -127,8 +131,8 @@ button { font: inherit; cursor: pointer; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):hover .face { stroke: var(--g); }
-.control.selected .face { stroke: var(--md-primary); stroke-width: 4; }
-.control.selected { filter: drop-shadow(0 0 4px rgba(208, 188, 255, .7)); }
+.control.selected .face { stroke: var(--select); stroke-width: 4; }
+.control.selected { filter: drop-shadow(0 0 5px rgba(139, 92, 246, .8)); }
 .control.hit .face { fill: var(--g); stroke: var(--g); stroke-width: 3; }
 .control.hit .assign, .control.hit .caption { fill: #1a1a1a; }
 .control.hit .pointer { stroke: #1a1a1a; }
