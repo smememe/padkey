@@ -6,7 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "test": "node --test tests/devices.test.mjs && cd src-tauri && cargo test",
+    "test": "node --test tests/devices.test.mjs tests/keys.test.mjs && cd src-tauri && cargo test",
     "layouts": "node tools/make_layouts.mjs"
   },
   "devDependencies": {
