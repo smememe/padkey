@@ -151,17 +151,22 @@ impl Action {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Binding {
+    /// Title of the tap action (shown on the control).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub press: Option<Action>,
+    /// Title of the long-press action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_press: Option<Action>,
 }
 
 impl Binding {
     pub fn is_empty(&self) -> bool {
-        self.label.as_deref().unwrap_or("").is_empty() && self.press.is_none() && self.long_press.is_none()
+        let blank = |s: &Option<String>| s.as_deref().unwrap_or("").is_empty();
+        blank(&self.label) && blank(&self.long_label) && self.press.is_none() && self.long_press.is_none()
     }
 }
 
@@ -244,9 +249,9 @@ impl Config {
 }
 
 pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
-    if let Some(l) = &b.label {
+    for l in [&b.label, &b.long_label].into_iter().flatten() {
         if l.chars().count() > LABEL_MAX {
-            return Err(format!("{key}: 表示名は {LABEL_MAX} 文字までです"));
+            return Err(format!("{key}: タイトルは {LABEL_MAX} 文字までです"));
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
@@ -312,7 +317,7 @@ mod tests {
 
     #[test]
     fn rules() {
-        let ok = Binding { label: Some("取り消し".into()), press: Some(key("KeyZ", false)), long_press: Some(key("KeyS", false)) };
+        let ok = Binding { label: Some("取り消し".into()), press: Some(key("KeyZ", false)), long_label: Some("別名で保存".into()), long_press: Some(key("KeyS", false)) };
         validate_binding("fm1/btn.FX", &ok).unwrap();
         let hold_and_long = Binding { press: Some(key("KeyZ", true)), long_press: Some(key("KeyS", false)), ..Default::default() };
         assert!(validate_binding("fm1/btn.FX", &hold_and_long).is_err());
@@ -351,7 +356,7 @@ mod tests {
         let mut c = Config::default();
         c.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
             "fm1/btn.FX".into(),
-            Binding { label: None, press: Some(key("KeyZ", false)), long_press: None },
+            Binding { press: Some(key("KeyZ", false)), ..Default::default() },
         );
         save(&path, &c).unwrap();
         assert_eq!(load(&path).unwrap(), c);

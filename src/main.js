@@ -89,7 +89,7 @@ function displayText(key) {
   if (!b) return null;
   if (b.label) return b.label;
   if (b.press) return actionText(b.press);
-  if (b.longPress) return '長押し ' + actionText(b.longPress);
+  if (b.longPress) return b.longLabel || '長押し ' + actionText(b.longPress);
   return null;
 }
 
@@ -261,14 +261,7 @@ function slotEditor(key, n, isKnob) {
     card.append(h);
   }
 
-  const name = document.createElement('label');
-  name.className = 'field';
-  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40">';
-  const input = name.querySelector('input');
-  input.value = b.label ?? '';
-  input.addEventListener('change', () => save(key, { ...b, label: input.value.trim() || undefined }));
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-  card.append(name);
+  card.append(titleField(b.label, v => save(key, { ...b, label: v })));
 
   card.append(actionEditor({
     key, which: 'press',
@@ -291,6 +284,7 @@ function slotEditor(key, n, isKnob) {
     fold.addEventListener('toggle', () => {
       if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
     });
+    fold.append(titleField(b.longLabel, v => save(key, { ...b, longLabel: v })));
     const editor = actionEditor({
       key, which: 'longPress',
       title: null,
@@ -311,6 +305,18 @@ function slotEditor(key, n, isKnob) {
     card.append(fold);
   }
   return card;
+}
+
+/** A "タイトル" text field; `onSave` gets the trimmed text, or undefined when emptied. */
+function titleField(value, onSave) {
+  const name = document.createElement('label');
+  name.className = 'field';
+  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40">';
+  const input = name.querySelector('input');
+  input.value = value ?? '';
+  input.addEventListener('change', () => onSave(input.value.trim() || undefined));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  return name;
 }
 
 /** One action slot: type chips, the editor of that type, and a button to clear it. */
@@ -365,7 +371,7 @@ function stopRecording() {
 
 async function save(key, binding) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
-  const empty = !clean.label && !clean.press && !clean.longPress;
+  const empty = !clean.label && !clean.longLabel && !clean.press && !clean.longPress;
   try {
     state.config = await backend.setBinding(key, empty ? null : clean);
     renderStage();
@@ -494,7 +500,8 @@ function onFired(ev) {
   const b = bindingOf(ev.bindingKey);
   const action = ev.what === 'longPress' ? b?.longPress : b?.press;
   const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
-  const name = b?.label ? `${b.label}（${shortcutText(action)}）` : shortcutText(action);
+  const title = ev.what === 'longPress' ? b?.longLabel : b?.label;
+  const name = title ? `${title}（${actionText(action)}）` : actionText(action);
   if (ev.error) log(`${describeKey(ev.bindingKey)}: 送れませんでした — ${ev.error}`, 'error');
   else log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
 }

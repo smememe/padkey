@@ -20,9 +20,9 @@
   --md-error: #f2b8b5;
   --ok: #7fd8a6;
   /* Group colours (one per group, as in TourBox Console): the M3 primary / secondary / tertiary
-     of the purple scheme, so they stay in one family (本人 11-23: A 案). */
+     of the purple scheme (本人 11-23: A 案); buttons/pads in a light blue of the same tone. */
   --g-knob: #d0bcff;
-  --g-button: #ccc2dc;
+  --g-button: #a8c7fa;
   --g-key: #efb8c8;
   /* Device body, and the colour of the selected control (a deeper purple than the group colours). */
   --body: #3b3842;
