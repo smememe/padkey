@@ -1,9 +1,10 @@
 // Generates the built-in device layouts in src/layouts/ (run: node tools/make_layouts.mjs).
 // A layout is plain data (shapes + controls), so a future layout editor can produce the same format.
 //
-// FM-1: geometry follows web/src/fm1layout.js in smememe/fm1-macropad-patch (title row removed).
+// FM-1: real proportions (161.5 x 96.5 mm body, square 8.2 mm buttons), positions after the schematic
+// in smememe/fm1-macropad-patch.
 // SMC-PAD Pocket: drawn from the published size (about 105.6 x 106.7 mm) and the measured pads
-// (19.4 mm square, 4 mm apart). Which corner is Pad 1 is not confirmed yet.
+// (19.4 mm square, 4 mm apart). Pad 1 is bottom-left (checked on the unit, 2026-11-22).
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,54 +13,65 @@ import { fileURLToPath } from 'node:url';
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'layouts');
 
 function fm1() {
-  const dy = -40; // the original drawing starts below a title row
+  // Body 161.5 x 96.5 mm (published size) at S px/mm. The 12 buttons are 8.2 mm squares on a
+  // 10.2 mm pitch in a 64.7 x 21.7 mm tray (measured for the key cover, 2026-11-05). Other
+  // positions follow the schematic in fm1-macropad-patch, stretched to the real proportions.
+  const S = 6, M = 20;
+  const bodyW = Math.round(161.5 * S), bodyH = Math.round(96.5 * S);
   const shapes = [
-    { type: 'rect', x: 20, y: 48 + dy, w: 960, h: 520, r: 28, style: 'body' },
-    { type: 'rect', x: 235, y: 70 + dy, w: 170, h: 170, r: 12, style: 'dashed' },
-    { type: 'text', x: 320, y: 155 + dy, text: 'display', size: 13, style: 'sub' },
-    { type: 'rect', x: 455, y: 170 + dy, w: 505, h: 150, r: 14, style: 'group' },
-    { type: 'rect', x: 38, y: 340 + dy, w: 924, h: 215, r: 18, style: 'group' },
+    { type: 'rect', x: M, y: M, w: bodyW, h: bodyH, r: 30, style: 'body' },
+    { type: 'rect', x: 240, y: 52, w: 228, h: 228, r: 12, style: 'dashed' }, // 38 mm display window
+    { type: 'text', x: 354, y: 166, text: 'display', size: 13, style: 'sub' },
   ];
   const controls = [];
   const knob = (x, y, name, cw, ccw) =>
     controls.push(cw == null
-      ? { id: 'knob.' + name, kind: 'knob', label: name, x, y: y + dy, r: 17, inactive: true }
-      : { id: 'knob.' + name, kind: 'knob', label: name, x, y: y + dy, r: 17, noteCw: cw, noteCcw: ccw });
-  knob(80, 110, 'MASTER', null, null);
-  knob(170, 110, 'SELECT', 87, 95);
-  knob(80, 205, 'PRESETS', 93, 101);
-  knob(170, 205, 'ALGORITHM', 88, 96);
-  [560, 665, 770, 875].forEach((x, i) => knob(x, 110, 'KNOB' + (i + 1), 89 + i, 97 + i));
+      ? { id: 'knob.' + name, kind: 'knob', label: name, x, y, r: 20, inactive: true }
+      : { id: 'knob.' + name, kind: 'knob', label: name, x, y, r: 20, noteCw: cw, noteCcw: ccw });
+  knob(88, 100, 'MASTER', null, null);
+  knob(180, 100, 'SELECT', 87, 95);
+  knob(88, 210, 'PRESETS', 93, 101);
+  knob(180, 210, 'ALGORITHM', 88, 96);
+  [585, 690, 795, 900].forEach((x, i) => knob(x, 100, 'KNOB' + (i + 1), 89 + i, 97 + i));
 
   [['OCT−', 39], ['OCT+', 40]].forEach(([label, note], i) =>
-    controls.push({ id: 'btn.' + label, kind: 'button', label, x: 55 + i * 75, y: 262 + dy, w: 62, h: 30, r: 6, note }));
+    controls.push({ id: 'btn.' + label, kind: 'button', label, x: 56 + i * 92, y: 282, w: 64, h: 36, r: 6, note }));
 
+  // 6 x 2 square buttons in their tray, under KNOB1-4.
+  const pitch = 10.2 * S, size = Math.round(8.2 * S);
+  const trayW = Math.round(64.7 * S), trayH = Math.round(21.7 * S);
+  const trayX = Math.round(742 - trayW / 2), trayY = 172;
+  shapes.push({ type: 'rect', x: trayX, y: trayY, w: trayW, h: trayH, r: 16, style: 'group' });
+  const bx = trayX + (trayW - (5 * pitch + size)) / 2, by = trayY + (trayH - (pitch + size)) / 2;
   const BUTTONS = ['FX', 'SEL', 'ENV', 'LFO', 'EDIT', 'GLO', 'HOME', 'SAVE', 'ARP', 'SEQ', 'PLAY/STOP', 'REC'];
   BUTTONS.forEach((label, k) => {
     const col = k % 6, row = Math.floor(k / 6);
-    controls.push({ id: 'btn.' + label, kind: 'button', label, x: 470 + col * 81, y: 182 + row * 68 + dy, w: 70, h: 36, r: 6, note: 41 + k });
+    controls.push({ id: 'btn.' + label, kind: 'button', label, x: Math.round(bx + col * pitch), y: Math.round(by + row * pitch), w: size, h: size, r: 8, note: 41 + k });
   });
 
+  // 27 keys (F3 = 53 to G5 = 79): 16 white keys across the lower part of the body.
+  const kbX = 40, kbY = 352, kbW = bodyW - 2 * (kbX - M), kbH = 236;
+  shapes.push({ type: 'rect', x: kbX, y: kbY, w: kbW, h: kbH, r: 18, style: 'group' });
   const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const keyName = n => NAMES[n % 12] + (Math.floor(n / 12) - 1);
-  const kw = 56, x0 = 52, wx = {};
+  const kw = (kbW - 16) / 16, x0 = kbX + 8, wx = {};
   let i = 0;
   for (let n = 53; n < 80; n++) {
     if (![0, 2, 4, 5, 7, 9, 11].includes(n % 12)) continue;
     const xw = x0 + i++ * kw; wx[n] = xw;
-    controls.push({ id: 'key.' + n, kind: 'key', label: keyName(n), x: xw + 6, y: 450 + dy, w: kw - 12, h: 92, r: 20, note: n });
+    controls.push({ id: 'key.' + n, kind: 'key', label: keyName(n), x: Math.round(xw + 5), y: kbY + 120, w: Math.round(kw - 10), h: 104, r: 20, note: n });
   }
   for (let n = 53; n < 80; n++) {
     if (![1, 3, 6, 8, 10].includes(n % 12)) continue;
     const xb = wx[n - 1] + kw / 2;
-    controls.push({ id: 'key.' + n, kind: 'key', label: keyName(n), x: xb + 10, y: 352 + dy, w: kw - 20, h: 84, r: 18, note: n });
+    controls.push({ id: 'key.' + n, kind: 'key', label: keyName(n), x: Math.round(xb + 9), y: kbY + 12, w: Math.round(kw - 18), h: 98, r: 18, note: n });
   }
   return {
     format: 'padkey-layout', version: 1,
     id: 'fm1', name: 'FM-1', maker: 'M-VAVE',
     note: 'Needs the FM-1 Macropad Patch firmware (github.com/smememe/fm1-macropad-patch).',
     match: { port: 'FM-1', channel: 1 },
-    width: 1000, height: 540, shapes, controls,
+    width: bodyW + 2 * M, height: bodyH + 2 * M, shapes, controls,
   };
 }
 
@@ -72,7 +84,7 @@ function smcPadPocket() {
   const round = v => Math.round(v * 10) / 10;
   const controls = [];
   for (let k = 0; k < 16; k++) {
-    // Assumed: Pad 1 bottom-left, left to right, bottom row first (to be checked on the unit).
+    // Pad 1 bottom-left, left to right, bottom row first (checked on the unit, 2026-11-22).
     const col = k % 4, rowFromBottom = Math.floor(k / 4);
     controls.push({
       id: 'pad.' + (k + 1), kind: 'pad', label: 'Pad ' + (k + 1),

@@ -32,8 +32,8 @@ export function fit(s, maxWidth, size, minSize = 9) {
   return { text: t + '…', size: z };
 }
 
-function fitted(x, y, s, maxWidth, size, cls) {
-  const f = fit(s, maxWidth, size);
+function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
+  const f = fit(s, maxWidth, size, minSize);
   const t = label(x, y, f.text, cls);
   t.setAttribute('font-size', f.size);
   if (f.text !== s) t.append(el('title', {}, s));
@@ -72,17 +72,16 @@ export function renderLayout(layout, assigned) {
       const text = assigned(c.id);
       const cx = c.x + c.w / 2;
       if (text) g.classList.add('assigned');
-      if (c.kind === 'button') {
-        // Assignment inside the button (empty when nothing is assigned: with the macropad
-        // firmware the printed functions such as FX or HOME no longer apply), the printed
-        // name small under it so the button can still be found on the unit.
+      if (c.kind === 'button' && c.h < c.w) {
+        // Wide buttons (OCT−/OCT+): assignment inside, the printed name under it.
         if (text) g.append(fitted(cx, c.y + c.h / 2, text, c.w - 8, 13, 'assign'));
         g.append(label(cx, c.y + c.h + 13, c.label, 'caption'));
       } else {
-        // Keys and pads: assignment in the middle, the key/pad name small at the bottom.
+        // Square buttons, keys and pads: assignment in the middle, the printed name small at
+        // the bottom (the macropad firmware ignores the printed functions such as FX or HOME).
         const big = c.kind === 'pad';
         if (text) g.append(fitted(cx, c.y + c.h * (big ? 0.45 : 0.42), text, c.w - 6, big ? 18 : 12, 'assign'));
-        g.append(label(cx, c.y + c.h - (big ? 14 : 12), c.label, 'caption'));
+        g.append(fitted(cx, c.y + c.h - (big ? 14 : 10), c.label, c.w - 4, big ? 11 : 10, 'caption', 7));
       }
     }
     svg.append(g);
