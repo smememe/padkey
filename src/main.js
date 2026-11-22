@@ -2,7 +2,8 @@ import {
   DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
-import { MODIFIERS, shortcutText, recordShortcut } from './js/keys.js';
+import { shortcutText } from './js/keys.js';
+import { actionBody, actionText, blankAction, typeChips } from './js/actions-ui.js';
 
 const tauri = window.__TAURI__;
 const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
@@ -19,6 +20,8 @@ const backend = tauri ? {
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
+  mousePosition: () => tauri.core.invoke('mouse_position'),
+  tryAction: (action, delayMs) => tauri.core.invoke('try_action', { action, delayMs }),
 } : (() => {
   const demo = new URLSearchParams(location.search).has('demo');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
@@ -45,6 +48,8 @@ const backend = tauri ? {
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
     accessibility: async () => true,
     ports: async () => [],
+    mousePosition: async () => [640, 400],
+    tryAction: async () => { throw new Error('ブラウザ表示では実行できません'); },
   };
 })();
 
@@ -65,6 +70,7 @@ const state = {
   unmatched: null, // {layout, portName, channel, note}
   trusted: true, // Accessibility permission (macOS)
   recording: null, // AbortController while a shortcut is being recorded
+  drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
 };
 
 const $ = sel => document.querySelector(sel);
@@ -79,8 +85,8 @@ function displayText(key) {
   const b = bindingOf(key);
   if (!b) return null;
   if (b.label) return b.label;
-  if (b.press) return shortcutText(b.press);
-  if (b.longPress) return '長押し ' + shortcutText(b.longPress);
+  if (b.press) return actionText(b.press);
+  if (b.longPress) return '長押し ' + actionText(b.longPress);
   return null;
 }
 
@@ -262,6 +268,7 @@ function slotEditor(key, n, isKnob) {
   card.append(name);
 
   card.append(actionEditor({
+    key, which: 'press',
     title: isKnob ? 'アクション' : 'アクション（タップ）',
     action: b.press,
     allowHold: !isKnob && !b.longPress,
@@ -270,26 +277,29 @@ function slotEditor(key, n, isKnob) {
   }));
 
   if (!isKnob) {
-    const lp = actionEditor({
+    card.append(actionEditor({
+      key, which: 'longPress',
       title: 'アクション（長押し）',
       action: b.longPress,
       allowHold: false,
       disabled: b.press?.hold ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       onChange: a => save(key, { ...b, longPress: a ?? undefined }),
-    });
-    card.append(lp);
+    }));
   }
   return card;
 }
 
-/** Shows one action: the shortcut (click to record), modifier chips and "hold while pressed". */
-function actionEditor({ title, action, allowHold, holdNote, disabled, onChange }) {
+/** One action slot: type chips, the editor of that type, and a button to clear it. */
+function actionEditor({ key, which, title, action, allowHold, holdNote, disabled, onChange }) {
   const wrap = document.createElement('div');
   wrap.className = 'action' + (disabled ? ' is-disabled' : '');
+  const head = document.createElement('div');
+  head.className = 'action-head';
   const h = document.createElement('div');
   h.className = 'action-title';
   h.textContent = title;
-  wrap.append(h);
+  head.append(h);
+  wrap.append(head);
   if (disabled) {
     const p = document.createElement('p');
     p.className = 'hint-small';
@@ -297,73 +307,30 @@ function actionEditor({ title, action, allowHold, holdNote, disabled, onChange }
     wrap.append(p);
     return wrap;
   }
-
-  const row = document.createElement('div');
-  row.className = 'action-row';
-  const rec = document.createElement('button');
-  rec.className = 'shortcut' + (action ? '' : ' empty');
-  rec.textContent = action ? shortcutText(action) : 'クリックしてキーを押す';
-  rec.title = 'クリックしてから、割り当てたいキーを押します（修飾キーだけでも可）';
-  rec.addEventListener('click', async () => {
-    if (state.recording) { stopRecording(); return; }
-    const ctrl = new AbortController();
-    state.recording = ctrl;
-    rec.classList.add('recording');
-    rec.textContent = 'キーを押してください…';
-    try {
-      const got = await recordShortcut(ctrl.signal);
-      if (got) onChange({ type: 'key', key: got.key, mods: got.mods, hold: action?.hold ?? false });
-      else renderInspector();
-    } catch (e) {
-      toast(e.message);
-      renderInspector();
-    } finally {
-      state.recording = null;
-    }
-  });
-  row.append(rec);
-  if (action) {
+  const draftKey = `${key}|${which}`;
+  const shown = state.drafts.get(draftKey) ?? action ?? null;
+  if (shown) {
     const clear = document.createElement('button');
     clear.className = 'icon-small';
-    clear.title = '割り当てを消す';
-    clear.setAttribute('aria-label', '割り当てを消す');
+    clear.title = 'このアクションを消す';
+    clear.setAttribute('aria-label', 'このアクションを消す');
     clear.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>';
-    clear.addEventListener('click', () => onChange(null));
-    row.append(clear);
+    clear.addEventListener('click', () => { state.drafts.delete(draftKey); onChange(null); });
+    head.append(clear);
   }
-  wrap.append(row);
-
-  if (action) {
-    const chips = document.createElement('div');
-    chips.className = 'chips';
-    for (const m of MODIFIERS) {
-      const chip = document.createElement('button');
-      const on = action.mods?.includes(m.id);
-      chip.className = 'chip-filter' + (on ? ' on' : '');
-      chip.textContent = `${m.symbol} ${m.name}`;
-      chip.addEventListener('click', () => {
-        const mods = on ? action.mods.filter(x => x !== m.id) : [...(action.mods ?? []), m.id];
-        onChange({ ...action, mods });
-      });
-      chips.append(chip);
-    }
-    wrap.append(chips);
-  }
-
-  if (action && allowHold) {
-    const hold = document.createElement('label');
-    hold.className = 'check';
-    hold.innerHTML = '<input type="checkbox"><span>押している間だけ押し続ける</span>';
-    const cb = hold.querySelector('input');
-    cb.checked = !!action.hold;
-    cb.addEventListener('change', () => onChange({ ...action, hold: cb.checked }));
-    wrap.append(hold);
-  } else if (action && holdNote) {
-    const p = document.createElement('p');
-    p.className = 'hint-small';
-    p.textContent = holdNote;
-    wrap.append(p);
-  }
+  wrap.append(typeChips(shown?.type ?? null, type => {
+    state.drafts.set(draftKey, blankAction(type));
+    renderInspector();
+  }));
+  if (!shown) return wrap;
+  wrap.append(actionBody(shown, {
+    allowHold, holdNote,
+    toast,
+    backend,
+    recording: { get: () => state.recording, set: c => { state.recording = c; } },
+    onChange: a => { state.drafts.delete(draftKey); onChange(a); },
+    onDraft: a => { state.drafts.set(draftKey, a); renderInspector(); },
+  }));
   return wrap;
 }
 

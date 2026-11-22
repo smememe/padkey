@@ -1,10 +1,13 @@
-//! Turns "control pressed / released" into key events, following the bindings. Pure state
-//! machine (time is passed in), so tap, hold and long press can be tested without a keyboard.
+//! Turns "control pressed / released" into effects, following the bindings. Pure state machine
+//! (time is passed in), so tap, hold and long press can be tested without a keyboard.
 //!
 //! - press only, tap: fire on press (knobs fire once per detent).
-//! - press only, hold: key down on press, key up on release.
+//! - press only, hold (hotkeys only): key down on press, key up on release.
 //! - with a long press: nothing on press. Released before the threshold -> the press action;
 //!   still held at the threshold -> the long-press action (and nothing on release).
+//!
+//! Hotkeys are turned into key events here and posted at once. Other actions (menu, mouse,
+//! text, sequence) are handed over as `Effect::Run` and run on the executor thread.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -22,6 +25,12 @@ pub struct KeyEvent {
     pub modifier_key: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Keys(Vec<KeyEvent>),
+    Run(Action),
+}
+
 /// What a press did, for the window's log.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fired {
@@ -33,13 +42,13 @@ pub enum Fired {
 
 #[derive(Default)]
 pub struct Engine {
-    /// Bindings whose key is held down (hold actions), by binding key.
+    /// Hotkeys held down (hold actions), by binding key.
     held: HashMap<String, Action>,
     /// Controls waiting to see if they become a long press: binding key -> (deadline, binding).
     pending: HashMap<String, (Instant, Binding)>,
 }
 
-pub type Output = (Vec<KeyEvent>, Option<Fired>);
+pub type Output = (Vec<Effect>, Option<Fired>);
 
 impl Engine {
     pub fn press(&mut self, key: &str, binding: Option<&Binding>, is_knob: bool, now: Instant, long_ms: u32) -> Output {
@@ -52,11 +61,11 @@ impl Engine {
             return (vec![], None);
         }
         match &b.press {
-            Some(a @ Action::Key { hold: true, .. }) if !is_knob => {
+            Some(a) if a.is_hold() && !is_knob => {
                 self.held.insert(key.to_string(), a.clone());
-                (key_down(a), Some(Fired::HoldStart))
+                (vec![Effect::Keys(key_down(a))], Some(Fired::HoldStart))
             }
-            Some(a) => (tap(a), Some(Fired::Press)),
+            Some(a) => (vec![run(a)], Some(Fired::Press)),
             None => (vec![], None),
         }
     }
@@ -65,23 +74,23 @@ impl Engine {
         if let Some((_, b)) = self.pending.remove(key) {
             // Released before the threshold: a short press.
             return match &b.press {
-                Some(a) => (tap(a), Some(Fired::Press)),
+                Some(a) => (vec![run(a)], Some(Fired::Press)),
                 None => (vec![], None),
             };
         }
         match self.held.remove(key) {
-            Some(a) => (key_up(&a), Some(Fired::HoldEnd)),
+            Some(a) => (vec![Effect::Keys(key_up(&a))], Some(Fired::HoldEnd)),
             None => (vec![], None),
         }
     }
 
-    /// Fires long presses whose time has come. Returns (binding key, events) for each.
-    pub fn tick(&mut self, now: Instant) -> Vec<(String, Vec<KeyEvent>)> {
+    /// Fires long presses whose time has come. Returns (binding key, effect) for each.
+    pub fn tick(&mut self, now: Instant) -> Vec<(String, Effect)> {
         let due: Vec<String> = self.pending.iter().filter(|(_, (t, _))| *t <= now).map(|(k, _)| k.clone()).collect();
         due.into_iter()
             .filter_map(|k| {
                 let (_, b) = self.pending.remove(&k)?;
-                b.long_press.as_ref().map(|a| (k, tap(a)))
+                b.long_press.as_ref().map(|a| (k, run(a)))
             })
             .collect()
     }
@@ -101,9 +110,11 @@ impl Engine {
     /// Modifiers currently held by hold actions (their own modifiers and modifier keys held alone).
     pub fn held_modifiers(&self) -> Vec<Modifier> {
         let mut out: Vec<Modifier> = Vec::new();
-        for Action::Key { key, mods, .. } in self.held.values() {
-            out.extend(mods.iter().copied());
-            out.extend(keymap::modifier_of(key));
+        for a in self.held.values() {
+            if let Action::Key { key, mods, .. } = a {
+                out.extend(mods.iter().copied());
+                out.extend(keymap::modifier_of(key));
+            }
         }
         out.sort();
         out.dedup();
@@ -111,13 +122,21 @@ impl Engine {
     }
 }
 
+/// A hotkey becomes key events right away; anything else goes to the executor.
+fn run(a: &Action) -> Effect {
+    match a {
+        Action::Key { .. } => Effect::Keys(tap(a)),
+        other => Effect::Run(other.clone()),
+    }
+}
+
 fn sorted_mods(mods: &[Modifier]) -> Vec<Modifier> {
     Modifier::ALL.into_iter().filter(|m| mods.contains(m)).collect()
 }
 
-/// Modifiers go down first and come up last, like a person would.
-fn key_down(a: &Action) -> Vec<KeyEvent> {
-    let Action::Key { key, mods, .. } = a;
+/// Modifiers go down first and come up last, like a person would. Non-key actions give nothing.
+pub fn key_down(a: &Action) -> Vec<KeyEvent> {
+    let Action::Key { key, mods, .. } = a else { return vec![] };
     let mut active = Vec::new();
     let mut out = Vec::new();
     for m in sorted_mods(mods) {
@@ -135,8 +154,8 @@ fn key_down(a: &Action) -> Vec<KeyEvent> {
     out
 }
 
-fn key_up(a: &Action) -> Vec<KeyEvent> {
-    let Action::Key { key, mods, .. } = a;
+pub fn key_up(a: &Action) -> Vec<KeyEvent> {
+    let Action::Key { key, mods, .. } = a else { return vec![] };
     let mut active = sorted_mods(mods);
     let code = keymap::mac_code(key).unwrap_or(0);
     let mut out = vec![KeyEvent { code, down: false, mods: active.clone(), modifier_key: keymap::modifier_of(key).is_some() }];
@@ -147,7 +166,7 @@ fn key_up(a: &Action) -> Vec<KeyEvent> {
     out
 }
 
-fn tap(a: &Action) -> Vec<KeyEvent> {
+pub fn tap(a: &Action) -> Vec<KeyEvent> {
     let mut e = key_down(a);
     e.extend(key_up(a));
     e
@@ -161,12 +180,20 @@ mod tests {
         Action::Key { key: k.into(), mods: mods.to_vec(), hold }
     }
 
+    fn keys(out: &Output) -> Vec<KeyEvent> {
+        out.0.iter().flat_map(|e| match e {
+            Effect::Keys(k) => k.clone(),
+            Effect::Run(_) => vec![],
+        }).collect()
+    }
+
     #[test]
     fn tap_sends_modifiers_around_the_key() {
         let b = Binding { press: Some(key("KeyZ", &[Modifier::Shift, Modifier::Cmd], false)), ..Default::default() };
         let mut e = Engine::default();
-        let (ev, fired) = e.press("fm1/btn.FX", Some(&b), false, Instant::now(), 300);
-        assert_eq!(fired, Some(Fired::Press));
+        let out = e.press("fm1/btn.FX", Some(&b), false, Instant::now(), 300);
+        assert_eq!(out.1, Some(Fired::Press));
+        let ev = keys(&out);
         let codes: Vec<(u16, bool)> = ev.iter().map(|k| (k.code, k.down)).collect();
         assert_eq!(codes, vec![(0x38, true), (0x37, true), (0x06, true), (0x06, false), (0x37, false), (0x38, false)]);
         assert_eq!(ev[2].mods, vec![Modifier::Shift, Modifier::Cmd]);
@@ -177,32 +204,40 @@ mod tests {
     fn hold_presses_until_release() {
         let b = Binding { press: Some(key("AltLeft", &[], true)), ..Default::default() };
         let mut e = Engine::default();
-        let (down, _) = e.press("k", Some(&b), false, Instant::now(), 300);
+        let down = keys(&e.press("k", Some(&b), false, Instant::now(), 300));
         assert_eq!(down.len(), 1);
         assert!(down[0].down && down[0].modifier_key);
         assert_eq!(e.held_modifiers(), vec![Modifier::Alt]);
-        let (up, fired) = e.release("k");
-        assert_eq!(fired, Some(Fired::HoldEnd));
-        assert!(!up[0].down);
+        let out = e.release("k");
+        assert_eq!(out.1, Some(Fired::HoldEnd));
+        assert!(!keys(&out)[0].down);
         assert!(e.held_modifiers().is_empty());
     }
 
     #[test]
     fn long_press_waits_for_the_threshold() {
-        let b = Binding { press: Some(key("KeyA", &[], false)), long_press: Some(key("KeyB", &[], false)), ..Default::default() };
+        let b = Binding { press: Some(key("KeyA", &[], false)), long_press: Some(Action::Text { text: "x".into() }), ..Default::default() };
         let t0 = Instant::now();
         let mut e = Engine::default();
         // Short press: nothing on press, the press action on release.
-        assert_eq!(e.press("k", Some(&b), false, t0, 300).0.len(), 0);
-        let (ev, fired) = e.release("k");
-        assert_eq!((ev[0].code, fired), (0x00, Some(Fired::Press)));
+        assert!(e.press("k", Some(&b), false, t0, 300).0.is_empty());
+        let out = e.release("k");
+        assert_eq!((keys(&out)[0].code, out.1), (0x00, Some(Fired::Press)));
         // Long press: fires at the deadline, nothing on release.
         e.press("k", Some(&b), false, t0, 300);
         assert!(e.tick(t0 + Duration::from_millis(299)).is_empty());
         assert_eq!(e.next_deadline(), Some(t0 + Duration::from_millis(300)));
         let fired = e.tick(t0 + Duration::from_millis(300));
-        assert_eq!(fired.len(), 1);
-        assert_eq!(fired[0].1[0].code, 0x0B);
+        assert_eq!(fired, vec![("k".to_string(), Effect::Run(Action::Text { text: "x".into() }))]);
+        assert_eq!(e.release("k"), (vec![], None));
+    }
+
+    #[test]
+    fn other_actions_go_to_the_executor() {
+        let menu = Action::Menu { path: vec!["ファイル".into(), "保存".into()] };
+        let b = Binding { press: Some(menu.clone()), ..Default::default() };
+        let mut e = Engine::default();
+        assert_eq!(e.press("k", Some(&b), false, Instant::now(), 300), (vec![Effect::Run(menu)], Some(Fired::Press)));
         assert_eq!(e.release("k"), (vec![], None));
     }
 
@@ -210,8 +245,7 @@ mod tests {
     fn knobs_fire_at_once_even_with_a_long_press() {
         let b = Binding { press: Some(key("KeyA", &[], false)), long_press: Some(key("KeyB", &[], false)), ..Default::default() };
         let mut e = Engine::default();
-        let (ev, _) = e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300);
-        assert_eq!(ev.len(), 2);
+        assert_eq!(keys(&e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300)).len(), 2);
     }
 
     #[test]

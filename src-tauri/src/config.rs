@@ -27,6 +27,18 @@ pub struct Instance {
     pub channel: Option<u8>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MouseButton {
+    #[default]
+    Left,
+    Right,
+}
+
+fn one() -> u8 {
+    1
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Action {
@@ -38,6 +50,94 @@ pub enum Action {
         #[serde(default)]
         hold: bool,
     },
+    /// A menu item of the frontmost app, by its titles from the menu bar down
+    /// (e.g. ["レイヤー", "新規レイヤー", "ラスターレイヤー"]).
+    Menu { path: Vec<String> },
+    /// A click at a point on the screen (global coordinates, top-left of the main display).
+    Mouse {
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        button: MouseButton,
+        #[serde(default = "one")]
+        clicks: u8,
+        /// Put the pointer back where it was after the click.
+        #[serde(default)]
+        restore: bool,
+    },
+    /// Types the text (as text input, without using the clipboard).
+    Text { text: String },
+    /// Waits inside a sequence.
+    Wait { ms: u32 },
+    /// Several actions in order.
+    Sequence { steps: Vec<Action> },
+}
+
+pub const MENU_DEPTH_MAX: usize = 6;
+pub const TEXT_MAX: usize = 2000;
+pub const SEQUENCE_MAX: usize = 50;
+pub const WAIT_MAX_MS: u32 = 10_000;
+
+/// Checks one action. `in_sequence`: waits are only allowed inside a sequence, and sequences
+/// do not nest.
+pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
+    match a {
+        Action::Key { key, .. } => {
+            if !keymap::is_known(key) {
+                return Err(format!("送れないキーです ({key})"));
+            }
+        }
+        Action::Menu { path } => {
+            if path.is_empty() || path.len() > MENU_DEPTH_MAX {
+                return Err(format!("メニューは 1〜{MENU_DEPTH_MAX} 段で指定してください"));
+            }
+            if path.iter().any(|p| p.trim().is_empty()) {
+                return Err("メニューの名前に空の段があります".into());
+            }
+        }
+        Action::Mouse { x, y, clicks, .. } => {
+            if !x.is_finite() || !y.is_finite() || x.abs() > 100_000.0 || y.abs() > 100_000.0 {
+                return Err("マウスの位置が正しくありません".into());
+            }
+            if !(1..=3).contains(clicks) {
+                return Err("クリックの回数は 1〜3 回です".into());
+            }
+        }
+        Action::Text { text } => {
+            if text.is_empty() || text.chars().count() > TEXT_MAX {
+                return Err(format!("入力するテキストは 1〜{TEXT_MAX} 文字です"));
+            }
+        }
+        Action::Wait { ms } => {
+            if !in_sequence {
+                return Err("待ち時間は連続動作の中だけで使えます".into());
+            }
+            if *ms > WAIT_MAX_MS {
+                return Err(format!("待ち時間は {WAIT_MAX_MS} ミリ秒までです"));
+            }
+        }
+        Action::Sequence { steps } => {
+            if in_sequence {
+                return Err("連続動作の中に連続動作は入れられません".into());
+            }
+            if steps.is_empty() || steps.len() > SEQUENCE_MAX {
+                return Err(format!("連続動作の手順は 1〜{SEQUENCE_MAX} 個です"));
+            }
+            for s in steps {
+                if matches!(s, Action::Key { hold: true, .. }) {
+                    return Err("連続動作の中のホットキーは「押し続ける」にできません".into());
+                }
+                validate_action(s, true)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Action {
+    pub fn is_hold(&self) -> bool {
+        matches!(self, Action::Key { hold: true, .. })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -143,11 +243,8 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
     for a in [&b.press, &b.long_press].into_iter().flatten() {
-        let Action::Key { key: k, hold, .. } = a;
-        if !keymap::is_known(k) {
-            return Err(format!("{key}: 送れないキーです ({k})"));
-        }
-        if *hold && is_knob {
+        validate_action(a, false).map_err(|e| format!("{key}: {e}"))?;
+        if a.is_hold() && is_knob {
             return Err(format!("{key}: ノブは押し続ける設定にできません"));
         }
     }
@@ -155,10 +252,10 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
         if is_knob {
             return Err(format!("{key}: ノブには長押しを設定できません"));
         }
-        if matches!(b.press, Some(Action::Key { hold: true, .. })) {
-            return Err(format!("{key}: 長押しを使うときは、押したときの操作を「押し続ける」にできません"));
+        if b.press.as_ref().is_some_and(Action::is_hold) {
+            return Err(format!("{key}: 長押しを使うときは、タップの操作を「押し続ける」にできません"));
         }
-        if matches!(b.long_press, Some(Action::Key { hold: true, .. })) {
+        if b.long_press.as_ref().is_some_and(Action::is_hold) {
             return Err(format!("{key}: 長押しの操作は「押し続ける」にできません"));
         }
     }
@@ -217,6 +314,24 @@ mod tests {
         assert!(validate_binding("fm1/knob.KNOB1:cw", &knob_hold).is_err());
         let bad_key = Binding { press: Some(key("Nope", false)), ..Default::default() };
         assert!(validate_binding("fm1/btn.FX", &bad_key).is_err());
+    }
+
+    #[test]
+    fn other_actions() {
+        let menu = Action::Menu { path: vec!["レイヤー".into(), "新規レイヤー".into()] };
+        let seq = Action::Sequence {
+            steps: vec![key("KeyA", false), Action::Wait { ms: 200 }, Action::Text { text: "こんにちは".into() }, menu.clone()],
+        };
+        validate_action(&seq, false).unwrap();
+        assert!(validate_action(&Action::Wait { ms: 100 }, false).is_err());
+        assert!(validate_action(&Action::Menu { path: vec![] }, false).is_err());
+        assert!(validate_action(&Action::Sequence { steps: vec![seq.clone()] }, false).is_err());
+        assert!(validate_action(&Action::Sequence { steps: vec![key("KeyA", true)] }, false).is_err());
+        let mouse = Action::Mouse { x: 10.0, y: 20.0, button: MouseButton::Left, clicks: 2, restore: true };
+        validate_action(&mouse, false).unwrap();
+        // The JSON shape the window sends.
+        let parsed: Action = serde_json::from_str(r#"{"type":"mouse","x":1,"y":2}"#).unwrap();
+        assert_eq!(parsed, Action::Mouse { x: 1.0, y: 2.0, button: MouseButton::Left, clicks: 1, restore: false });
     }
 
     #[test]

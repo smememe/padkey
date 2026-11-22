@@ -189,3 +189,25 @@ button { font: inherit; cursor: pointer; }
 .perm p { margin: 0; font-size: 13px; line-height: 18px; }
 .perm .btn-tonal { justify-self: start; background: var(--md-primary); color: var(--md-on-primary); }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20; max-width: 560px; padding: 14px 16px; border-radius: 4px; background: var(--md-on-surface); color: var(--md-surface); font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+
+/* Action types (hotkey / menu / mouse / text / sequence) */
+.action-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.type-chips .chip-filter { height: 28px; padding: 0 8px; }
+.action-body { display: grid; gap: 8px; }
+.text-input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--md-outline); border-radius: 4px; background: transparent; color: var(--md-on-surface); font: inherit; resize: vertical; }
+.text-input:focus { outline: 2px solid var(--md-primary); outline-offset: -1px; border-color: transparent; }
+.text-input.num { width: 88px; }
+.unit { color: var(--md-on-surface-variant); }
+.mouse-pos { flex: 1; font-variant-numeric: tabular-nums; color: var(--md-on-surface); }
+.small-btn { height: 32px; padding: 0 12px; font-size: 13px; justify-self: start; }
+.btn-tonal.small-btn { padding: 0 14px; }
+.btn-text:disabled, .btn-tonal:disabled { opacity: .5; cursor: default; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.step { padding: 8px; border-radius: 8px; background: var(--md-surface-container-high); display: grid; gap: 8px; }
+.step-head { display: flex; align-items: center; gap: 4px; }
+.step-no { width: 20px; color: var(--md-on-surface-variant); font-size: 12px; text-align: center; }
+.step-type { flex: 1; height: 32px; padding: 0 8px; border: 1px solid var(--md-outline); border-radius: 4px; background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; }
+.icon-small:disabled { opacity: .35; cursor: default; }
+.insp { overflow-x: hidden; }
+.shortcut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step, .step > *, .action, .action-body, .action-body > * { min-width: 0; }

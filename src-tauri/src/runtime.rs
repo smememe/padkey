@@ -10,7 +10,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
-use crate::engine::{Engine, Fired, KeyEvent};
+use crate::actions::Executor;
+use crate::engine::{Effect, Engine, Fired};
 use crate::layouts::{self, Index};
 use crate::sender;
 
@@ -35,6 +36,7 @@ pub struct Shared {
     pub rt: Mutex<Runtime>,
     wake: Condvar,
     app: AppHandle,
+    executor: Executor,
 }
 
 impl Runtime {
@@ -66,7 +68,11 @@ impl Runtime {
 
 impl Shared {
     pub fn new(app: AppHandle, rt: Runtime) -> Arc<Shared> {
-        let shared = Arc::new(Shared { rt: Mutex::new(rt), wake: Condvar::new(), app });
+        let err_app = app.clone();
+        let executor = Executor::start(Box::new(move |key, e| {
+            let _ = err_app.emit("fired", FiredEvent { binding_key: key.to_string(), what: "error", error: Some(e.to_string()) });
+        }));
+        let shared = Arc::new(Shared { rt: Mutex::new(rt), wake: Condvar::new(), app, executor });
         let s = shared.clone();
         thread::Builder::new()
             .name("padkey-long-press".into())
@@ -87,7 +93,7 @@ impl Shared {
         let key = hit.binding_key();
         let long_ms = rt.config.long_press_ms;
         let binding = rt.binding(&key).cloned();
-        let (events, fired) = if on {
+        let (effects, fired) = if on {
             rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms)
         } else {
             rt.engine.release(&key)
@@ -97,14 +103,25 @@ impl Shared {
         if on {
             self.wake.notify_all(); // a long press may have started
         }
-        self.send(&key, &events, &held, fired);
+        self.send(&key, effects, &held, fired);
     }
 
-    fn send(&self, key: &str, events: &[KeyEvent], held: &[crate::keymap::Modifier], fired: Option<Fired>) {
-        if events.is_empty() && fired.is_none() {
+    /// Hotkeys are posted here and now; other actions go to the executor thread.
+    fn send(&self, key: &str, effects: Vec<Effect>, held: &[crate::keymap::Modifier], fired: Option<Fired>) {
+        if effects.is_empty() && fired.is_none() {
             return;
         }
-        let error = sender::post(events, held).err();
+        let mut error = None;
+        for effect in effects {
+            match effect {
+                Effect::Keys(events) => {
+                    if let Err(e) = sender::post(&events, held) {
+                        error = Some(e);
+                    }
+                }
+                Effect::Run(action) => self.executor.submit(key, action),
+            }
+        }
         if let Some(e) = &error {
             eprintln!("PadKey: {e}");
         }
@@ -135,8 +152,8 @@ impl Shared {
             }
             let held = rt.engine.held_modifiers();
             drop(rt);
-            for (key, events) in due {
-                self.send(&key, &events, &held, Some(Fired::LongPress));
+            for (key, effect) in due {
+                self.send(&key, vec![effect], &held, Some(Fired::LongPress));
             }
             rt = self.lock();
         }

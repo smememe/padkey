@@ -20,8 +20,7 @@ function fm1() {
   const bodyW = Math.round(161.5 * S), bodyH = Math.round(96.5 * S);
   const shapes = [
     { type: 'rect', x: M, y: M, w: bodyW, h: bodyH, r: 30, style: 'body' },
-    { type: 'rect', x: 240, y: 52, w: 228, h: 228, r: 12, style: 'dashed' }, // 38 mm display window
-    { type: 'text', x: 354, y: 166, text: 'display', size: 13, style: 'sub' },
+    { type: 'rect', x: 268, y: 76, w: 228, h: 228, r: 12, style: 'dashed' }, // 38 mm display window (no label)
   ];
   const controls = [];
   const knob = (x, y, name, cw, ccw) =>

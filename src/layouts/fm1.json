@@ -23,20 +23,12 @@
   },
   {
    "type": "rect",
-   "x": 240,
-   "y": 52,
+   "x": 268,
+   "y": 76,
    "w": 228,
    "h": 228,
    "r": 12,
    "style": "dashed"
-  },
-  {
-   "type": "text",
-   "x": 354,
-   "y": 166,
-   "text": "display",
-   "size": 13,
-   "style": "sub"
   },
   {
    "type": "rect",

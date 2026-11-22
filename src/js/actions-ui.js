@@ -1,0 +1,304 @@
+// Editors for one action: hotkey, menu item, mouse click, text, or a sequence of those with
+// waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
+
+import { MODIFIERS, shortcutText, recordShortcut } from './keys.js';
+
+export const ACTION_TYPES = [
+  { id: 'key', name: 'ホットキー' },
+  { id: 'menu', name: 'メニュー' },
+  { id: 'mouse', name: 'マウス' },
+  { id: 'text', name: 'テキスト' },
+  { id: 'sequence', name: '連続動作' },
+];
+const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
+
+/** An empty action of a type (menu / mouse / text are not valid until filled in). */
+export function blankAction(type) {
+  switch (type) {
+    case 'key': return { type: 'key', key: '', mods: [], hold: false };
+    case 'menu': return { type: 'menu', path: [] };
+    case 'mouse': return { type: 'mouse', x: null, y: null, button: 'left', clicks: 1, restore: true };
+    case 'text': return { type: 'text', text: '' };
+    case 'wait': return { type: 'wait', ms: 300 };
+    case 'sequence': return { type: 'sequence', steps: [] };
+    default: throw new Error('unknown action type ' + type);
+  }
+}
+
+/** Whether the action can be saved (the backend checks again). */
+export function isComplete(a) {
+  if (!a) return false;
+  switch (a.type) {
+    case 'key': return !!a.key;
+    case 'menu': return a.path.length > 0 && a.path.every(p => p.trim());
+    case 'mouse': return Number.isFinite(a.x) && Number.isFinite(a.y);
+    case 'text': return a.text.length > 0;
+    case 'wait': return Number.isFinite(a.ms) && a.ms >= 0;
+    case 'sequence': return a.steps.length > 0 && a.steps.every(isComplete);
+    default: return false;
+  }
+}
+
+/** Short text for the control on the drawing. */
+export function actionText(a) {
+  if (!a) return '';
+  switch (a.type) {
+    case 'key': return shortcutText(a);
+    case 'menu': return a.path[a.path.length - 1] ?? '';
+    case 'mouse': return a.button === 'right' ? '右クリック' : a.clicks > 1 ? 'ダブルクリック' : 'クリック';
+    case 'text': return a.text.replace(/\s+/g, ' ');
+    case 'wait': return `${a.ms / 1000} 秒待つ`;
+    case 'sequence': return `連続 ${a.steps.length}`;
+    default: return '';
+  }
+}
+
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+const ICON_CLOSE = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>';
+
+function iconButton(svg, title, onClick) {
+  const b = el('button', 'icon-small');
+  b.innerHTML = svg;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/**
+ * ctx: {
+ *   onChange(action|null)   save (only called with complete actions or null),
+ *   onDraft(action)         keep an incomplete action on screen,
+ *   allowHold, holdNote, toast(msg), backend {mousePosition(), tryAction(a, delay)},
+ *   recording: {get(), set(ctrl|null)}
+ * }
+ */
+export function actionBody(action, ctx, { inSequence = false } = {}) {
+  const box = el('div', 'action-body');
+  const commit = a => (isComplete(a) ? ctx.onChange(a) : ctx.onDraft(a));
+
+  if (action.type === 'key') box.append(...keyEditor(action, commit, ctx, inSequence));
+  if (action.type === 'menu') box.append(...menuEditor(action, commit, ctx, inSequence));
+  if (action.type === 'mouse') box.append(...mouseEditor(action, commit, ctx, inSequence));
+  if (action.type === 'text') box.append(...textEditor(action, commit, ctx, inSequence));
+  if (action.type === 'wait') box.append(...waitEditor(action, commit));
+  if (action.type === 'sequence') box.append(...sequenceEditor(action, commit, ctx));
+  return box;
+}
+
+function keyEditor(action, commit, ctx, inSequence) {
+  const out = [];
+  const row = el('div', 'action-row');
+  const has = !!action.key;
+  const rec = el('button', 'shortcut' + (has ? '' : ' empty'), has ? shortcutText(action) : 'クリックしてキーを押す');
+  rec.title = 'クリックしてから、割り当てたいキーを押します（修飾キーだけでも可）';
+  rec.addEventListener('click', async () => {
+    if (ctx.recording.get()) { ctx.recording.get().abort(); return; }
+    const ctrl = new AbortController();
+    ctx.recording.set(ctrl);
+    rec.classList.add('recording');
+    rec.textContent = 'キーを押してください…';
+    try {
+      const got = await recordShortcut(ctrl.signal);
+      if (got) commit({ ...action, key: got.key, mods: got.mods });
+      else commit(action);
+    } catch (e) {
+      ctx.toast(e.message);
+      commit(action);
+    } finally {
+      ctx.recording.set(null);
+    }
+  });
+  row.append(rec);
+  out.push(row);
+  if (has) {
+    const chips = el('div', 'chips');
+    for (const m of MODIFIERS) {
+      const on = action.mods?.includes(m.id);
+      const chip = el('button', 'chip-filter' + (on ? ' on' : ''), `${m.symbol} ${m.name}`);
+      chip.addEventListener('click', () => {
+        const mods = on ? action.mods.filter(x => x !== m.id) : [...(action.mods ?? []), m.id];
+        commit({ ...action, mods });
+      });
+      chips.append(chip);
+    }
+    out.push(chips);
+  }
+  if (has && !inSequence && ctx.allowHold) {
+    const hold = el('label', 'check');
+    hold.innerHTML = '<input type="checkbox"><span>押している間だけ押し続ける</span>';
+    const cb = hold.querySelector('input');
+    cb.checked = !!action.hold;
+    cb.addEventListener('change', () => commit({ ...action, hold: cb.checked }));
+    out.push(hold);
+  } else if (has && !inSequence && ctx.holdNote) {
+    out.push(el('p', 'hint-small', ctx.holdNote));
+  }
+  return out;
+}
+
+function tryButton(action, ctx) {
+  const b = el('button', 'btn-text small-btn', '試す');
+  b.title = '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
+  b.disabled = !isComplete(action);
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    for (let n = 3; n > 0; n--) { b.textContent = `${n}…`; await new Promise(r => setTimeout(r, 1000)); }
+    b.textContent = '試す';
+    b.disabled = false;
+    try { await ctx.backend.tryAction(action, 0); } catch (e) { ctx.toast(String(e)); }
+  });
+  return b;
+}
+
+function menuEditor(action, commit, ctx, inSequence) {
+  const input = el('input', 'text-input');
+  input.type = 'text';
+  input.value = action.path.join(' > ');
+  input.setAttribute('aria-label', 'メニュー');
+  input.addEventListener('change', () => {
+    const path = input.value.split(/>|＞/).map(s => s.trim()).filter(Boolean);
+    commit({ ...action, path });
+  });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  const out = [input, el('p', 'hint-small', 'いちばん手前のアプリのメニューを、上から順に「>」で区切って書きます（例: レイヤー > 新規レイヤー > ラスターレイヤー）。')];
+  if (!inSequence) out.push(tryButton(action, ctx));
+  return out;
+}
+
+function mouseEditor(action, commit, ctx, inSequence) {
+  const out = [];
+  const pos = el('div', 'action-row');
+  const where = el('span', 'mouse-pos', Number.isFinite(action.x) ? `x ${Math.round(action.x)} / y ${Math.round(action.y)}` : '位置が未設定');
+  const rec = el('button', 'btn-tonal small-btn', '位置を記録');
+  rec.title = '押してから 3 秒以内に、クリックしたい場所へマウスを動かしてください';
+  rec.addEventListener('click', async () => {
+    rec.disabled = true;
+    for (let n = 3; n > 0; n--) { rec.textContent = `${n} 秒後に記録…`; await new Promise(r => setTimeout(r, 1000)); }
+    try {
+      const [x, y] = await ctx.backend.mousePosition();
+      commit({ ...action, x, y });
+    } catch (e) {
+      ctx.toast(String(e));
+      rec.disabled = false;
+      rec.textContent = '位置を記録';
+    }
+  });
+  pos.append(where, rec);
+  out.push(pos);
+
+  const opts = el('div', 'chips');
+  for (const [id, name] of [['left', '左クリック'], ['right', '右クリック']]) {
+    const c = el('button', 'chip-filter' + (action.button === id ? ' on' : ''), name);
+    c.addEventListener('click', () => commit({ ...action, button: id }));
+    opts.append(c);
+  }
+  for (const n of [1, 2]) {
+    const c = el('button', 'chip-filter' + (action.clicks === n ? ' on' : ''), n === 1 ? '1 回' : '2 回');
+    c.addEventListener('click', () => commit({ ...action, clicks: n }));
+    opts.append(c);
+  }
+  out.push(opts);
+  const back = el('label', 'check');
+  back.innerHTML = '<input type="checkbox"><span>クリックしたあと、マウスを元の位置に戻す</span>';
+  const cb = back.querySelector('input');
+  cb.checked = !!action.restore;
+  cb.addEventListener('change', () => commit({ ...action, restore: cb.checked }));
+  out.push(back);
+  if (!inSequence) out.push(tryButton(action, ctx));
+  return out;
+}
+
+function textEditor(action, commit, ctx, inSequence) {
+  const area = el('textarea', 'text-input');
+  area.rows = 3;
+  area.value = action.text;
+  area.setAttribute('aria-label', '入力するテキスト');
+  area.addEventListener('change', () => commit({ ...action, text: area.value }));
+  const out = [area, el('p', 'hint-small', 'クリップボードを使わずに、文字として直接入力します。')];
+  if (!inSequence) out.push(tryButton(action, ctx));
+  return out;
+}
+
+function waitEditor(action, commit) {
+  const row = el('div', 'action-row');
+  const input = el('input', 'text-input num');
+  input.type = 'number';
+  input.min = '0';
+  input.max = '10';
+  input.step = '0.1';
+  input.value = String(action.ms / 1000);
+  input.addEventListener('change', () => {
+    const sec = Math.min(10, Math.max(0, Number(input.value) || 0));
+    commit({ ...action, ms: Math.round(sec * 1000) });
+  });
+  row.append(input, el('span', 'unit', '秒'));
+  return [row];
+}
+
+function sequenceEditor(action, commit, ctx) {
+  const out = [];
+  const list = el('ol', 'steps');
+  const steps = action.steps;
+  const setStep = (i, step) => {
+    const next = [...steps];
+    next[i] = step;
+    commit({ ...action, steps: next });
+  };
+  steps.forEach((step, i) => {
+    const li = el('li', 'step');
+    const head = el('div', 'step-head');
+    const sel = el('select', 'step-type');
+    for (const t of STEP_TYPES) {
+      const o = el('option', null, t.name);
+      o.value = t.id;
+      o.selected = t.id === step.type;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => setStep(i, blankAction(sel.value)));
+    head.append(el('span', 'step-no', String(i + 1)), sel);
+    const move = (d) => {
+      const next = [...steps];
+      [next[i], next[i + d]] = [next[i + d], next[i]];
+      commit({ ...action, steps: next });
+    };
+    const up = iconButton('<svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 14l5-5 5 5z"/></svg>', '上へ', () => move(-1));
+    up.disabled = i === 0;
+    const down = iconButton('<svg viewBox="0 0 24 24" width="18" height="18"><path d="M7 10l5 5 5-5z"/></svg>', '下へ', () => move(1));
+    down.disabled = i === steps.length - 1;
+    const del = iconButton(ICON_CLOSE, 'この手順を消す', () => commit({ ...action, steps: steps.filter((_, j) => j !== i) }));
+    head.append(up, down, del);
+    li.append(head);
+    li.append(actionBody(step, {
+      ...ctx,
+      allowHold: false,
+      holdNote: null,
+      onChange: a => setStep(i, a),
+      onDraft: a => setStep(i, a),
+    }, { inSequence: true }));
+    list.append(li);
+  });
+  out.push(list);
+  const add = el('button', 'btn-text small-btn', '＋ 手順を追加');
+  add.addEventListener('click', () => commit({ ...action, steps: [...steps, blankAction('key')] }));
+  out.push(add);
+  out.push(tryButton(action, ctx));
+  return out;
+}
+
+/** Type chips (ホットキー / メニュー / …) above the editor. */
+export function typeChips(current, onPick) {
+  const row = el('div', 'chips type-chips');
+  for (const t of ACTION_TYPES) {
+    const c = el('button', 'chip-filter' + (current === t.id ? ' on' : ''), t.name);
+    c.addEventListener('click', () => { if (current !== t.id) onPick(t.id); });
+    row.append(c);
+  }
+  return row;
+}

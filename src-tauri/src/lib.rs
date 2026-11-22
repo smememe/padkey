@@ -1,3 +1,4 @@
+mod actions;
 mod config;
 mod engine;
 mod keymap;
@@ -46,6 +47,24 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
+/// The pointer position, for recording where a mouse action clicks.
+#[tauri::command]
+fn mouse_position() -> Result<(f64, f64), String> {
+    sender::mouse_position()
+}
+
+/// Runs an action once (the "試す" button), after `delay_ms` so the user can switch apps.
+#[tauri::command]
+async fn try_action(action: config::Action, delay_ms: u64) -> Result<(), String> {
+    config::validate_action(&action, false)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
+        actions::run(&action)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn accessibility(prompt: bool) -> bool {
     if prompt { sender::request_trust() } else { sender::is_trusted() }
@@ -74,7 +93,7 @@ pub fn run() {
             midi::start(app.handle().clone(), midi_state, handler);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![midi_ports, get_config, set_binding, set_devices, accessibility])
+        .invoke_handler(tauri::generate_handler![midi_ports, get_config, set_binding, set_devices, accessibility, mouse_position, try_action])
         .run(tauri::generate_context!())
         .expect("error while running PadKey");
 }
