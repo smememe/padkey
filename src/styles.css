@@ -218,7 +218,7 @@ button { font: inherit; cursor: pointer; }
 .text-input.path { font-size: 12px; color: var(--md-on-surface-variant); }
 /* Long press: folded at first */
 .long-fold { margin-top: 2px; border-top: 1px solid var(--md-outline-variant); padding-top: 10px; }
-.long-fold > summary { display: flex; align-items: center; gap: 2px; min-height: 36px; cursor: pointer; list-style: none; font-size: 15px; font-weight: 500; color: var(--md-on-surface); }
+.long-fold > summary { display: flex; align-items: center; gap: 0; min-height: 28px; cursor: pointer; list-style: none; font-size: 12px; color: var(--md-on-surface-variant); }
 .long-fold > summary::-webkit-details-marker { display: none; }
 .long-fold > summary .caret { fill: var(--md-on-surface-variant); transition: transform .12s; }
 .long-fold[open] > summary .caret { transform: rotate(180deg); }
