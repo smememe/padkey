@@ -257,7 +257,7 @@ function openEditor(action, commit, ctx, inSequence) {
   input.setAttribute('aria-label', '開くアプリかファイルの場所');
   input.addEventListener('change', () => commit({ ...action, target: input.value.trim() }));
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-  const out = [row, input, el('p', 'hint-small', 'アプリ・ファイル・フォルダを、ダブルクリックしたときと同じように開きます。')];
+  const out = [row, input, el('p', 'hint-small', 'アプリ、ファイル、フォルダを開きます。')];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
