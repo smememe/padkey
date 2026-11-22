@@ -71,11 +71,12 @@ button { font: inherit; cursor: pointer; }
 .hint { margin: 4px 16px 20px; font-size: 12px; line-height: 16px; color: var(--md-on-surface-variant); }
 
 /* + (add a device) and the profile switcher (Stream Deck style: click to switch) */
-.icon-btn { width: 40px; height: 40px; margin-left: -12px; border: 1px solid var(--md-outline); border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 20px; line-height: 38px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 40px; margin-left: -12px; padding: 0; border: 1px solid var(--md-outline); border-radius: 20px; background: transparent; color: var(--md-on-surface); }
+.icon-btn svg, .dropdown svg { fill: currentColor; display: block; }
 .icon-btn:hover { background: rgba(230, 224, 233, .08); }
-.dropdown { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px 0 16px; border: 0; border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 15px; font-weight: 500; }
+.dropdown { display: inline-flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px 0 16px; border: 0; border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 15px; font-weight: 500; }
 .dropdown:hover { background: rgba(230, 224, 233, .08); }
-.dropdown .caret { color: var(--md-on-surface-variant); font-size: 12px; }
+.dropdown .caret { color: var(--md-on-surface-variant); }
 
 /* Menu (M3) */
 .menu { position: fixed; z-index: 10; min-width: 220px; padding: 8px 0; border-radius: 4px; background: var(--md-surface-container); box-shadow: 0 2px 6px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.35); }
