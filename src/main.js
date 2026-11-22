@@ -233,7 +233,7 @@ function slotEditor(key, n, isKnob) {
 
   const name = document.createElement('label');
   name.className = 'field';
-  name.innerHTML = '<span class="field-label">表示名</span><input type="text" maxlength="40" placeholder="図に出す名前（空ならショートカット）">';
+  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40" placeholder="図に出す名前（空ならショートカット）">';
   const input = name.querySelector('input');
   input.value = b.label ?? '';
   input.addEventListener('change', () => save(key, { ...b, label: input.value.trim() || undefined }));
@@ -241,7 +241,7 @@ function slotEditor(key, n, isKnob) {
   card.append(name);
 
   card.append(actionEditor({
-    title: isKnob ? 'ショートカット' : '押したとき',
+    title: isKnob ? 'アクション' : 'アクション（タップ）',
     action: b.press,
     allowHold: !isKnob && !b.longPress,
     holdNote: b.longPress ? '長押しを設定しているので、押し続ける設定は使えません' : null,
@@ -250,18 +250,12 @@ function slotEditor(key, n, isKnob) {
 
   if (!isKnob) {
     const lp = actionEditor({
-      title: '長押し',
+      title: 'アクション（長押し）',
       action: b.longPress,
       allowHold: false,
-      disabled: b.press?.hold ? '押したときの操作が「押し続ける」なので、長押しは使えません' : null,
+      disabled: b.press?.hold ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       onChange: a => save(key, { ...b, longPress: a ?? undefined }),
     });
-    if (!b.press?.hold) {
-      const note = document.createElement('p');
-      note.className = 'hint-small';
-      note.textContent = `長押しを設定すると、短く押したときの操作は指を離したときに動きます（${state.config.longPressMs / 1000} 秒より短い押し方）。`;
-      lp.append(note);
-    }
     card.append(lp);
   }
   return card;

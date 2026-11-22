@@ -107,27 +107,28 @@ button { font: inherit; cursor: pointer; }
 .shape.dashed { stroke: var(--md-outline-variant); stroke-dasharray: 6 4; stroke-width: 1.5; }
 .shape-text { fill: var(--md-on-surface-variant); font-size: 13px; }
 .control { cursor: pointer; }
-/* Each group has its colour. Unassigned: dark face, outline tinted with the group colour.
-   Assigned: filled with the group's container colour (Stream Deck style). */
-.control { --g: var(--g-button); --g-container: var(--g-button-container); --g-on: var(--g-button-on); }
-.control.knob { --g: var(--g-knob); --g-container: var(--g-knob-container); --g-on: var(--g-knob-on); }
-.control.key { --g: var(--g-key); --g-container: var(--g-key-container); --g-on: var(--g-key-on); }
-.control .face { fill: var(--md-surface-container-lowest); stroke: color-mix(in srgb, var(--g) 45%, transparent); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
-.control.assigned .face { fill: var(--g-container); stroke: var(--g); }
-.control.assigned .assign { fill: var(--g-on); }
-.control.assigned .pointer { stroke: var(--g-on); }
-.control .pointer { stroke: var(--md-outline); stroke-width: 2; }
+/* Stream Deck style: unassigned controls are light grey, assigned ones black with white
+   text. The group colour (after TourBox Console) is kept on the outline. */
+.control { --g: var(--g-button); }
+.control.knob { --g: var(--g-knob); }
+.control.key { --g: var(--g-key); }
+.control .face { fill: #4a4a4e; stroke: color-mix(in srgb, var(--g) 55%, transparent); stroke-width: 1.5; transition: fill .06s, stroke .06s; }
+.control.assigned .face { fill: #050505; stroke: var(--g); stroke-width: 2; }
+.control.assigned .assign { fill: #ffffff; }
+.control.assigned .pointer { stroke: #ffffff; }
+.control .pointer { stroke: #d4d4d8; stroke-width: 2; }
 .control text { pointer-events: none; }
 .control .name { fill: var(--md-on-surface); font-size: 12px; }
 .control .name.dim { fill: var(--md-on-surface-variant); opacity: .7; }
-.control .caption { fill: var(--md-on-surface-variant); font-size: 10px; }
+.control .caption { fill: #d4d4d8; font-size: 10px; }
 .control .assign { fill: var(--md-on-surface); font-weight: 600; }
 .control .assign.empty { fill: var(--md-outline-variant); font-weight: 400; }
 .control.knob .caption { display: none; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):hover .face { stroke: var(--g); }
-.control.selected .face { stroke: var(--md-tertiary); stroke-width: 3; }
+.control.selected .face { stroke: var(--md-primary); stroke-width: 4; }
+.control.selected { filter: drop-shadow(0 0 4px rgba(208, 188, 255, .7)); }
 .control.hit .face { fill: var(--g); stroke: var(--g); stroke-width: 3; }
 .control.hit .assign, .control.hit .caption { fill: #1a1a1a; }
 .control.hit .pointer { stroke: #1a1a1a; }
