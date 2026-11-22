@@ -71,9 +71,10 @@ export function renderLayout(layout, assigned) {
       const text = assigned(c.id);
       const cx = c.x + c.w / 2;
       if (c.kind === 'button') {
-        // Assignment inside the button, the printed name under it.
+        // Assignment inside the button (empty when nothing is assigned: with the macropad
+        // firmware the printed functions such as FX or HOME no longer apply), the printed
+        // name small under it so the button can still be found on the unit.
         if (text) g.append(fitted(cx, c.y + c.h / 2, text, c.w - 8, 13, 'assign'));
-        else g.append(label(cx, c.y + c.h / 2, c.label, 'name dim'));
         g.append(label(cx, c.y + c.h + 13, c.label, 'caption'));
       } else {
         // Keys and pads: assignment in the middle, the key/pad name small at the bottom.
