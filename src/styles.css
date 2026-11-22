@@ -71,8 +71,8 @@ button { font: inherit; cursor: pointer; }
 .hint { margin: 4px 16px 20px; font-size: 12px; line-height: 16px; color: var(--md-on-surface-variant); }
 
 /* + (add a device) and the profile switcher (Stream Deck style: click to switch) */
-.icon-btn { width: 40px; height: 40px; border: 0; border-radius: 20px; background: transparent; color: var(--md-on-surface-variant); font-size: 20px; line-height: 40px; }
-.icon-btn:hover { background: rgba(230, 224, 233, .08); color: var(--md-on-surface); }
+.icon-btn { width: 40px; height: 40px; margin-left: -12px; border: 1px solid var(--md-outline); border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 20px; line-height: 38px; }
+.icon-btn:hover { background: rgba(230, 224, 233, .08); }
 .dropdown { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px 0 16px; border: 0; border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 15px; font-weight: 500; }
 .dropdown:hover { background: rgba(230, 224, 233, .08); }
 .dropdown .caret { color: var(--md-on-surface-variant); font-size: 12px; }

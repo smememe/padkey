@@ -8,8 +8,9 @@ const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
 const STORE_KEY = 'padkey.instances.v1';
 const LOG_MAX = 60;
 const KNOB_FLASH_MS = 180;
-// Profiles: only "共通" for now; app-specific ones come in stage 2.
-const PROFILES = [{ id: 'common', name: '共通' }];
+// Profiles: only the common one (the "default profile" of Stream Deck) for now;
+// app-specific ones come in stage 2.
+const PROFILES = [{ id: 'common', name: '共通プロファイル' }];
 
 /** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
 function openMenu(anchor, items) {
