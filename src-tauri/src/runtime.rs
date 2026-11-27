@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
 use crate::actions::Executor;
-use crate::engine::{Effect, Engine, Fired};
+use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
 use crate::sender;
 
@@ -194,5 +194,76 @@ impl Shared {
         drop(rt);
         let _ = sender::post(&released, &[]);
         Ok(out)
+    }
+
+    pub fn replace_config(&self, next: Config) -> Result<Config, String> {
+        let mut rt = self.lock();
+        let released = rt.replace_config(next)?;
+        let out = rt.config.clone();
+        drop(rt);
+        let _ = sender::post(&released, &[]);
+        Ok(out)
+    }
+}
+
+impl Runtime {
+    pub fn replace_config(&mut self, next: Config) -> Result<Vec<KeyEvent>, String> {
+        next.validate()?;
+        let released = self.engine.release_all();
+        self.commit(next)?;
+        Ok(released)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Action;
+    use crate::keymap::Modifier;
+    use std::fs;
+
+    #[test]
+    fn commit_invalid_config_leaves_runtime_and_disk_unchanged() {
+        let dir = std::env::temp_dir().join(format!("padkey-rt-test-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let mut initial = Config::default();
+        initial.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                label: Some("元の設定".into()),
+                press: Some(Action::Key { key: "KeyZ".into(), mods: vec![Modifier::Cmd], hold: false }),
+                ..Default::default()
+            },
+        );
+        config::save(&path, &initial).unwrap();
+
+        let (mut rt, problem) = Runtime::load(path.clone());
+        assert!(problem.is_none());
+
+        let mut bad = initial.clone();
+        bad.format = "not-padkey".into();
+        assert!(rt.replace_config(bad).is_err());
+        assert_eq!(rt.config, initial);
+        assert_eq!(config::load(&path).unwrap(), initial);
+
+        let mut bad_ver = initial.clone();
+        bad_ver.version = 2;
+        assert!(rt.replace_config(bad_ver).is_err());
+        assert_eq!(rt.config, initial);
+        assert_eq!(config::load(&path).unwrap(), initial);
+
+        let mut bad_key = initial.clone();
+        bad_key.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.SEL".into(),
+            Binding {
+                press: Some(Action::Key { key: "UnknownKey".into(), mods: vec![], hold: false }),
+                ..Default::default()
+            },
+        );
+        assert!(rt.replace_config(bad_key).is_err());
+        assert_eq!(rt.config, initial);
+        assert_eq!(config::load(&path).unwrap(), initial);
+
+        fs::remove_dir_all(&dir).ok();
     }
 }

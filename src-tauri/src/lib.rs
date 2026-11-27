@@ -9,10 +9,29 @@ mod sender;
 
 use std::sync::Arc;
 
-use tauri::{Manager, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{Emitter, Manager, State};
 
 use config::{Binding, Config, Instance};
 use runtime::{Runtime, Shared};
+
+const MENU_EXPORT_CONFIG: &str = "export_config";
+const MENU_IMPORT_CONFIG: &str = "import_config";
+const IMPORT_CONFIRM_MESSAGE: &str =
+    "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigReplacedEvent {
+    config: Config,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigIoEvent {
+    log: Option<String>,
+    error: Option<String>,
+}
 
 /// The current list of MIDI input ports (the window also receives `ports` events on change).
 #[tauri::command]
@@ -59,6 +78,213 @@ async fn pick_path(app: tauri::AppHandle) -> Option<String> {
     dialog.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
 }
 
+/// Parses and validates an imported settings JSON string.
+fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, String> {
+    let raw: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
+    if raw.get("format").and_then(|v| v.as_str()) != Some(config::FORMAT) {
+        return Err("PadKey の設定ファイルではありません".into());
+    }
+    if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
+        if ver > config::VERSION as u64 {
+            return Err(format!("設定ファイルの形式が新しすぎます (version {ver})"));
+        }
+        if ver != config::VERSION as u64 {
+            return Err(format!("この版の設定ファイルには対応していません (version: {ver})"));
+        }
+    }
+    let next: Config = serde_json::from_str(text)
+        .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
+    next.validate()?;
+    Ok(next)
+}
+
+/// Reads, validates, backs up (`config.json.bak`), and replaces the current configuration.
+fn import_config_from_path(shared: &Shared, src: &std::path::Path) -> Result<Config, String> {
+    let text = std::fs::read_to_string(src)
+        .map_err(|e| format!("設定ファイルを読めませんでした ({}): {e}", src.display()))?;
+    let next = parse_imported_config(&text, &src.display().to_string())?;
+
+    // Back up the current configuration to `config.json.bak` (1 generation, overwritten each time).
+    {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        let cur_path = rt.path().clone();
+        let bak_path = cur_path.with_extension("json.bak");
+        if cur_path.exists() {
+            if let Some(dir) = bak_path.parent() {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
+            }
+            std::fs::copy(&cur_path, &bak_path).map_err(|e| {
+                format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+            })?;
+        } else {
+            config::save(&bak_path, &rt.config).map_err(|e| {
+                format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+            })?;
+        }
+    }
+
+    shared.replace_config(next)
+}
+
+/// Exports the current settings to a JSON file chosen by the user. `None` when cancelled.
+fn run_export_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("設定を書き出す")
+        .set_file_name("padkey-config.json")
+        .add_filter("JSON", &["json"])
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok());
+    let Some(dest) = picked else { return Ok(None) };
+    let cfg = {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        rt.config.clone()
+    };
+    config::save(&dest, &cfg)?;
+    Ok(Some(dest.display().to_string()))
+}
+
+/// Imports settings from a JSON file chosen by the user after confirmation, validation and backup. `None` when cancelled.
+fn run_import_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<Config>, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("読み込む設定ファイルを選ぶ")
+        .add_filter("JSON", &["json"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok());
+    let Some(src) = picked else { return Ok(None) };
+    let confirmed = app
+        .dialog()
+        .message(IMPORT_CONFIRM_MESSAGE)
+        .title("設定を読み込む")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("読み込む".into(), "キャンセル".into()))
+        .blocking_show();
+    if !confirmed {
+        return Ok(None);
+    }
+    let next = import_config_from_path(shared, &src)?;
+    let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next.clone() });
+    Ok(Some(next))
+}
+
+#[tauri::command]
+async fn export_config(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<Option<String>, String> {
+    let shared = shared.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run_export_config(&app, &shared))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_config(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<Option<Config>, String> {
+    let shared = shared.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run_import_config(&app, &shared))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let export_item = MenuItem::with_id(handle, MENU_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
+    let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
+
+    let menu = Menu::default(handle)?;
+    // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
+    let mut attached = false;
+    for item in menu.items()? {
+        if let tauri::menu::MenuItemKind::Submenu(sub) = item {
+            let text = sub.text().unwrap_or_default();
+            if text == "File" || text == "ファイル" {
+                let _ = sub.set_text("ファイル");
+                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                sub.insert(&import_item, 0)?;
+                sub.insert(&export_item, 0)?;
+                attached = true;
+                break;
+            }
+        }
+    }
+    if !attached {
+        #[cfg(target_os = "macos")]
+        let file_menu = Submenu::with_items(
+            handle,
+            "ファイル",
+            true,
+            &[
+                &export_item,
+                &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &PredefinedMenuItem::close_window(handle, None)?,
+            ],
+        )?;
+        #[cfg(not(target_os = "macos"))]
+        let file_menu = Submenu::with_items(
+            handle,
+            "ファイル",
+            true,
+            &[
+                &export_item,
+                &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &PredefinedMenuItem::quit(handle, None)?,
+            ],
+        )?;
+        let pos = if cfg!(target_os = "macos") { 1 } else { 0 };
+        menu.insert(&file_menu, pos)?;
+    }
+    Ok(menu)
+}
+
+fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
+    if id != MENU_EXPORT_CONFIG && id != MENU_IMPORT_CONFIG {
+        return;
+    }
+    let app = app.clone();
+    let is_export = id == MENU_EXPORT_CONFIG;
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Arc<Shared>>().inner().clone();
+        if is_export {
+            match run_export_config(&app, &shared) {
+                Ok(Some(path)) => {
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent { log: Some(format!("設定を書き出しました ({path})")), error: None },
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                }
+            }
+        } else {
+            match run_import_config(&app, &shared) {
+                Ok(Some(_)) => {
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent { log: Some("設定を読み込みました".into()), error: None },
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                }
+            }
+        }
+    });
+}
+
 /// The pointer position, for recording where a mouse action clicks.
 #[tauri::command]
 fn mouse_position() -> Result<(f64, f64), String> {
@@ -86,6 +312,8 @@ fn accessibility(prompt: bool) -> bool {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .menu(build_menu)
+        .on_menu_event(|app, event| handle_menu_event(app, event.id().0.as_str()))
         .setup(|app| {
             let dir = app.path().app_config_dir().map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             let (rt, problem) = Runtime::load(dir.join("config.json"));
@@ -106,7 +334,58 @@ pub fn run() {
             midi::start(app.handle().clone(), midi_state, handler);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![midi_ports, get_config, set_binding, set_devices, accessibility, mouse_position, try_action, pick_path])
+        .invoke_handler(tauri::generate_handler![
+            midi_ports,
+            get_config,
+            set_binding,
+            set_devices,
+            accessibility,
+            mouse_position,
+            try_action,
+            pick_path,
+            export_config,
+            import_config
+        ])
         .run(tauri::generate_context!())
         .expect("error while running PadKey");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn parse_imported_rejects_wrong_format_and_version() {
+        let mut val = serde_json::to_value(Config::default()).unwrap();
+        val["format"] = serde_json::Value::String("other-app".into());
+        let err = parse_imported_config(&val.to_string(), "bad.json").unwrap_err();
+        assert_eq!(err, "PadKey の設定ファイルではありません");
+
+        let mut val2 = serde_json::to_value(Config::default()).unwrap();
+        val2["version"] = serde_json::Value::Number(99.into());
+        let err2 = parse_imported_config(&val2.to_string(), "future.json").unwrap_err();
+        assert_eq!(err2, "設定ファイルの形式が新しすぎます (version 99)");
+    }
+
+    #[test]
+    fn replace_config_updates_memory_and_disk() {
+        let dir = std::env::temp_dir().join(format!("padkey-replace-test-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let initial = Config::default();
+        config::save(&path, &initial).unwrap();
+
+        let (mut rt, problem) = Runtime::load(path.clone());
+        assert!(problem.is_none());
+        assert_eq!(rt.config, initial);
+
+        let mut valid_next = Config::default();
+        valid_next.long_press_ms = 450;
+        let released = rt.replace_config(valid_next.clone()).unwrap();
+        assert!(released.is_empty());
+        assert_eq!(rt.config, valid_next);
+        assert_eq!(config::load(&path).unwrap(), valid_next);
+
+        fs::remove_dir_all(&dir).ok();
+    }
 }
