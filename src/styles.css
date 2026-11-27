@@ -137,7 +137,7 @@ button { font: inherit; cursor: pointer; }
 .control.knob .caption { display: none; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
-.control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--selected) 55%, transparent); }
+.control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--select) 60%, transparent); }
 .control.selected .face { stroke: var(--selected); stroke-width: 2.5; }
 .control.has-long.selected .face { stroke: none; }
 .control.has-long.selected .face-border { stroke: var(--selected); stroke-width: 2.5; }
