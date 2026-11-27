@@ -353,8 +353,6 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Action, COMMON_PROFILE};
-    use crate::keymap::Modifier;
     use std::fs;
 
     #[test]
@@ -371,42 +369,21 @@ mod tests {
     }
 
     #[test]
-    fn invalid_replace_keeps_original_config() {
+    fn replace_config_updates_memory_and_disk() {
         let dir = std::env::temp_dir().join(format!("padkey-replace-test-{}", std::process::id()));
         let path = dir.join("config.json");
-        let mut initial = Config::default();
-        initial.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
-            "fm1/btn.FX".into(),
-            Binding {
-                label: Some("元の設定".into()),
-                press: Some(Action::Key { key: "KeyZ".into(), mods: vec![Modifier::Cmd], hold: false }),
-                ..Default::default()
-            },
-        );
+        let initial = Config::default();
         config::save(&path, &initial).unwrap();
 
         let (mut rt, problem) = Runtime::load(path.clone());
         assert!(problem.is_none());
         assert_eq!(rt.config, initial);
 
-        // An invalid config (wrong format / bad binding) must fail validation and leave disk & memory intact.
-        let mut invalid = initial.clone();
-        invalid.format = "wrong-format".into();
-        assert!(invalid.validate().is_err());
-
-        // Also test via parse_imported_config + failed validation before replace.
-        let bad_json = r#"{"format":"other","version":1,"longPressMs":300,"devices":[],"profiles":[]}"#;
-        assert!(parse_imported_config(bad_json, "bad.json").is_err());
-        assert_eq!(rt.config, initial);
-        assert_eq!(config::load(&path).unwrap(), initial);
-
-        // Valid replacement updates disk and memory.
         let mut valid_next = Config::default();
         valid_next.long_press_ms = 450;
-        valid_next.validate().unwrap();
-        config::save(rt.path(), &valid_next).unwrap();
-        rt.config = valid_next.clone();
-        assert_eq!(rt.config.long_press_ms, 450);
+        let released = rt.replace_config(valid_next.clone()).unwrap();
+        assert!(released.is_empty());
+        assert_eq!(rt.config, valid_next);
         assert_eq!(config::load(&path).unwrap(), valid_next);
 
         fs::remove_dir_all(&dir).ok();

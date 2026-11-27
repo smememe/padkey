@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
 use crate::actions::Executor;
-use crate::engine::{Effect, Engine, Fired};
+use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
 use crate::sender;
 
@@ -198,19 +198,20 @@ impl Shared {
 
     pub fn replace_config(&self, next: Config) -> Result<Config, String> {
         let mut rt = self.lock();
-        let out = rt.replace_config(next)?;
+        let released = rt.replace_config(next)?;
+        let out = rt.config.clone();
         drop(rt);
+        let _ = sender::post(&released, &[]);
         Ok(out)
     }
 }
 
 impl Runtime {
-    pub fn replace_config(&mut self, next: Config) -> Result<Config, String> {
+    pub fn replace_config(&mut self, next: Config) -> Result<Vec<KeyEvent>, String> {
         next.validate()?;
         let released = self.engine.release_all();
         self.commit(next)?;
-        let _ = sender::post(&released, &[]);
-        Ok(self.config.clone())
+        Ok(released)
     }
 }
 
