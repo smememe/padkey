@@ -219,7 +219,12 @@ button { font: inherit; cursor: pointer; }
 .text-input:focus { outline: 2px solid var(--md-primary); outline-offset: -1px; border-color: transparent; }
 .text-input.num { width: 88px; }
 .unit { color: var(--md-on-surface-variant); }
-.mouse-pos { flex: 1; font-variant-numeric: tabular-nums; color: var(--md-on-surface); }
+.mouse-pos { flex: 1; font-variant-numeric: tabular-nums; color: var(--md-on-surface); transition: color .2s, background-color .2s; }
+.mouse-pos.just-recorded { color: var(--md-primary); font-weight: 600; }
+.countdown-badge { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; pointer-events: none; min-width: 180px; padding: 20px 28px; border-radius: 24px; border: 1px solid var(--md-outline-variant); background: rgba(20, 18, 24, .92); color: var(--md-on-surface); text-align: center; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
+.countdown-num { font-size: 56px; line-height: 64px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--md-primary); }
+.countdown-num.done { font-size: 24px; line-height: 32px; }
+.countdown-sub { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--md-on-surface-variant); }
 .small-btn { height: 32px; padding: 0 12px; font-size: 13px; justify-self: start; }
 .btn-tonal.small-btn { padding: 0 14px; }
 .btn-text:disabled, .btn-tonal:disabled { opacity: .5; cursor: default; }
