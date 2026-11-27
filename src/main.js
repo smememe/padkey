@@ -440,14 +440,6 @@ function slotEditor(key, n, isKnob) {
       disabled: b.press?.hold ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       onChange: a => save(key, { ...b, longPress: a ?? undefined }),
     });
-    // The clear button sits on the summary line instead of a separate, empty title row.
-    const head = editor.querySelector('.action-head');
-    const clear = head?.querySelector('.icon-small');
-    if (clear) {
-      clear.addEventListener('click', e => e.preventDefault()); // do not fold
-      summary.append(clear);
-    }
-    head?.remove();
     fold.append(editor);
     card.append(fold);
   }
@@ -466,17 +458,19 @@ function titleField(value, onSave) {
   return name;
 }
 
-/** One action slot: type chips, the editor of that type, and a button to clear it. */
+/** One action slot: type chips (with a clear button once a type is chosen) and the editor of that type. */
 function actionEditor({ key, which, title, action, allowHold, holdNote, disabled, onChange }) {
   const wrap = document.createElement('div');
   wrap.className = 'action' + (disabled ? ' is-disabled' : '');
-  const head = document.createElement('div');
-  head.className = 'action-head';
-  const h = document.createElement('div');
-  h.className = 'action-title';
-  h.textContent = title;
-  head.append(h);
-  wrap.append(head);
+  if (title) {
+    const head = document.createElement('div');
+    head.className = 'action-head';
+    const h = document.createElement('div');
+    h.className = 'action-title';
+    h.textContent = title;
+    head.append(h);
+    wrap.append(head);
+  }
   if (disabled) {
     const p = document.createElement('p');
     p.className = 'hint-small';
@@ -486,19 +480,19 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
   }
   const draftKey = `${key}|${which}`;
   const shown = state.drafts.get(draftKey) ?? action ?? null;
-  if (shown) {
-    const clear = document.createElement('button');
-    clear.className = 'icon-small';
-    clear.title = 'このアクションを消す';
-    clear.setAttribute('aria-label', 'このアクションを消す');
-    clear.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>';
-    clear.addEventListener('click', () => { state.drafts.delete(draftKey); onChange(null); });
-    head.append(clear);
-  }
-  wrap.append(typeChips(shown?.type ?? null, type => {
-    state.drafts.set(draftKey, blankAction(type));
-    renderInspector();
-  }));
+  wrap.append(typeChips(
+    shown?.type ?? null,
+    type => {
+      state.drafts.set(draftKey, blankAction(type));
+      renderInspector();
+    },
+    () => {
+      stopRecording();
+      state.drafts.delete(draftKey);
+      if (action) onChange(null);
+      else renderInspector();
+    },
+  ));
   if (!shown) return wrap;
   wrap.append(actionBody(shown, {
     allowHold, holdNote,

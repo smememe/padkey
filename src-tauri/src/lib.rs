@@ -262,6 +262,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
@@ -289,31 +291,23 @@ fn apply_dock_policy(app: &tauri::AppHandle, show_in_dock: bool) {
 #[cfg(target_os = "macos")]
 fn toggle_show_in_dock(app: &tauri::AppHandle) {
     let Some(shared) = app.try_state::<Arc<Shared>>() else { return };
-    let next_result = {
-        let mut rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-        let mut next = rt.config.clone();
-        next.show_in_dock = !rt.config.show_in_dock;
-        match config::save(rt.path(), &next) {
-            Ok(()) => {
-                rt.config = next.clone();
-                Ok(next)
-            }
-            Err(e) => Err((e, rt.config.show_in_dock)),
-        }
+    let current = {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        rt.config.show_in_dock
     };
-    match next_result {
+    match shared.set_show_in_dock(!current) {
         Ok(next) => {
             apply_dock_policy(app, next.show_in_dock);
             if next.show_in_dock {
                 if let Some(w) = app.get_webview_window("main") {
                     if w.is_visible().unwrap_or(false) {
-                        let _ = w.set_focus();
+                        show_main_window(app);
                     }
                 }
             }
             let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next });
         }
-        Err((e, current)) => {
+        Err(e) => {
             eprintln!("PadKey: {e}");
             apply_dock_policy(app, current);
             let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });

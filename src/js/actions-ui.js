@@ -393,12 +393,25 @@ function sequenceEditor(action, commit, ctx) {
   return out;
 }
 
-/** Type chips (ホットキー / メニュー / …) above the editor. */
-export function typeChips(current, onPick) {
-  const row = el('div', 'chips type-chips');
+/**
+ * Type chips (ホットキー / メニュー / …) above the editor.
+ * When `current` is chosen, shows only that type chip with a clear (×) button next to it;
+ * when nothing is chosen yet, shows all 6 type buttons.
+ */
+export function typeChips(current, onPick, onClear) {
+  const row = el('div', 'chips type-chips' + (current ? ' picked' : ''));
+  if (current) {
+    const t = ACTION_TYPES.find(x => x.id === current) ?? { id: current, name: current };
+    const chip = el('span', 'chip-filter on', t.name);
+    row.append(chip);
+    if (onClear) {
+      row.append(iconButton(ICON_CLOSE, 'このアクションを消す', onClear));
+    }
+    return row;
+  }
   for (const t of ACTION_TYPES) {
-    const c = el('button', 'chip-filter' + (current === t.id ? ' on' : ''), t.name);
-    c.addEventListener('click', () => { if (current !== t.id) onPick(t.id); });
+    const c = el('button', 'chip-filter', t.name);
+    c.addEventListener('click', () => onPick(t.id));
     row.append(c);
   }
   return row;
