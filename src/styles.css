@@ -201,6 +201,11 @@ button { font: inherit; cursor: pointer; }
 .slot:has(+ .slot) { margin-bottom: 0; padding-bottom: 16px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .slot + .slot { border-top: 2px solid var(--md-outline-variant); padding-top: 12px; border-top-left-radius: 0; border-top-right-radius: 0; }
 .slot-title { margin-bottom: 8px; font-weight: 500; color: var(--g-knob); }
+.slot { position: relative; }
+.knob-swap { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 2px solid var(--md-outline-variant); border-radius: 50%; background: var(--md-surface-container-high); color: var(--g-knob); }
+.knob-swap svg { fill: currentColor; }
+.knob-swap:hover:not(:disabled) { border-color: var(--g-knob); }
+.knob-swap:disabled { color: var(--md-outline); cursor: default; }
 .field { display: grid; gap: 4px; margin-bottom: 12px; }
 .field-label, .action-title { font-size: 12px; color: var(--md-on-surface-variant); }
 .field input { height: 40px; padding: 0 12px; border: 1px solid var(--md-outline); border-radius: 4px; background: transparent; color: var(--md-on-surface); font: inherit; }
