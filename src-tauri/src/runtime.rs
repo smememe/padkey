@@ -204,6 +204,14 @@ impl Shared {
         let _ = sender::post(&released, &[]);
         Ok(out)
     }
+
+    /// Releases any keys currently held down by hold actions (called before the app exits).
+    pub fn release_all_keys(&self) {
+        let released = self.lock().release_all_keys();
+        if !released.is_empty() {
+            let _ = sender::post(&released, &[]);
+        }
+    }
 }
 
 impl Runtime {
@@ -212,6 +220,10 @@ impl Runtime {
         let released = self.engine.release_all();
         self.commit(next)?;
         Ok(released)
+    }
+
+    pub fn release_all_keys(&mut self) -> Vec<KeyEvent> {
+        self.engine.release_all()
     }
 }
 
@@ -263,6 +275,27 @@ mod tests {
         assert!(rt.replace_config(bad_key).is_err());
         assert_eq!(rt.config, initial);
         assert_eq!(config::load(&path).unwrap(), initial);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn release_all_keys_drains_held_keys() {
+        let dir = std::env::temp_dir().join(format!("padkey-rt-release-test-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let (mut rt, _) = Runtime::load(path);
+        let hold_binding = Binding {
+            press: Some(Action::Key { key: "AltLeft".into(), mods: vec![], hold: true }),
+            ..Default::default()
+        };
+        let _ = rt.engine.press("fm1/btn.FX", Some(&hold_binding), false, Instant::now(), 300);
+        assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
+
+        let released = rt.release_all_keys();
+        assert_eq!(released.len(), 1);
+        assert!(!released[0].down);
+        assert!(rt.engine.held_modifiers().is_empty());
+        assert!(rt.release_all_keys().is_empty());
 
         fs::remove_dir_all(&dir).ok();
     }

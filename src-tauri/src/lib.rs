@@ -9,16 +9,22 @@ mod sender;
 
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 use config::{Binding, Config, Instance};
 use runtime::{Runtime, Shared};
 
 const MENU_EXPORT_CONFIG: &str = "export_config";
 const MENU_IMPORT_CONFIG: &str = "import_config";
+const TRAY_OPEN: &str = "tray_open";
+const TRAY_AUTOSTART: &str = "tray_autostart";
+const TRAY_QUIT: &str = "tray_quit";
 const IMPORT_CONFIRM_MESSAGE: &str =
     "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
+
+struct AutostartMenuItem(CheckMenuItem<tauri::Wry>);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,9 +253,104 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
     Ok(menu)
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn toggle_autostart(app: &tauri::AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let currently_enabled = manager.is_enabled().unwrap_or(false);
+    let res = if currently_enabled {
+        manager.disable()
+    } else {
+        manager.enable()
+    };
+    if let Err(e) = res {
+        let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
+        eprintln!("PadKey: {msg}");
+        let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(msg) });
+    }
+    let next_enabled = manager.is_enabled().unwrap_or(currently_enabled);
+    if let Some(item) = app.try_state::<AutostartMenuItem>() {
+        let _ = item.0.set_checked(next_enabled);
+    }
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let handle = app.handle();
+    let initial_autostart = app.autolaunch().is_enabled().unwrap_or(false);
+
+    let open_item = MenuItem::with_id(handle, TRAY_OPEN, "PadKey を開く", true, None::<&str>)?;
+    let autostart_item = CheckMenuItem::with_id(
+        handle,
+        TRAY_AUTOSTART,
+        "ログイン時に起動",
+        true,
+        initial_autostart,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "終了", true, None::<&str>)?;
+    app.manage(AutostartMenuItem(autostart_item.clone()));
+
+    let tray_menu = Menu::with_items(
+        handle,
+        &[
+            &open_item,
+            &autostart_item,
+            &PredefinedMenuItem::separator(handle)?,
+            &quit_item,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&tray_menu)
+        .tooltip("PadKey")
+        .icon_as_template(cfg!(target_os = "macos"))
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_tray_icon_event(|tray, event| {
+            if !cfg!(target_os = "macos") {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    show_main_window(tray.app_handle());
+                }
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
-    if id != MENU_EXPORT_CONFIG && id != MENU_IMPORT_CONFIG {
-        return;
+    match id {
+        TRAY_OPEN => {
+            show_main_window(app);
+            return;
+        }
+        TRAY_AUTOSTART => {
+            toggle_autostart(app);
+            return;
+        }
+        TRAY_QUIT => {
+            if let Some(shared) = app.try_state::<Arc<Shared>>() {
+                shared.release_all_keys();
+            }
+            app.exit(0);
+            return;
+        }
+        MENU_EXPORT_CONFIG | MENU_IMPORT_CONFIG => {}
+        _ => return,
     }
     let app = app.clone();
     let is_export = id == MENU_EXPORT_CONFIG;
@@ -310,10 +411,20 @@ fn accessibility(prompt: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .menu(build_menu)
         .on_menu_event(|app, event| handle_menu_event(app, event.id().0.as_str()))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let dir = app.path().app_config_dir().map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             let (rt, problem) = Runtime::load(dir.join("config.json"));
@@ -323,6 +434,8 @@ pub fn run() {
             let shared = Shared::new(app.handle().clone(), rt);
             app.manage(shared.clone());
             app.manage(LoadProblem(problem));
+
+            setup_tray(app)?;
 
             let midi_state = Arc::new(midi::MidiState::default());
             app.manage(midi_state.clone());
@@ -346,8 +459,21 @@ pub fn run() {
             export_config,
             import_config
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running PadKey");
+        .build(tauri::generate_context!())
+        .expect("error while building PadKey");
+
+    app.run(|app_handle, event| match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            show_main_window(app_handle);
+        }
+        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
+                shared.release_all_keys();
+            }
+        }
+        _ => {}
+    });
 }
 
 #[cfg(test)]
