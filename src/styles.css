@@ -238,8 +238,10 @@ button { font: inherit; cursor: pointer; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20; max-width: 560px; padding: 14px 16px; border-radius: 4px; background: var(--md-on-surface); color: var(--md-surface); font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
 
 /* Action types (hotkey / menu / mouse / text / sequence) */
-.action-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
-.type-chips .chip-filter { height: 28px; padding: 0 8px; }
+.action-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.type-chips { align-items: center; }
+.type-chips .chip-filter { height: 28px; padding: 0 8px; display: inline-flex; align-items: center; }
+.type-chips.picked .icon-small { width: 28px; height: 28px; border-radius: 14px; }
 .action-body { display: grid; gap: 8px; }
 .text-input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--md-outline); border-radius: 4px; background: transparent; color: var(--md-on-surface); font: inherit; resize: vertical; }
 .text-input:focus { outline: 2px solid var(--md-primary); outline-offset: -1px; border-color: transparent; }
