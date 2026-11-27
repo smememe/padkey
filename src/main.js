@@ -155,6 +155,7 @@ function refresh() {
   }
   renderTabs();
   renderStage();
+  renderList();
   renderInspector();
   renderBanner();
 }
@@ -194,6 +195,108 @@ function renderStage() {
   });
   board.append(svg);
   markSelected();
+}
+
+// ---------- list of assignments (left column, opens and closes) ----------
+
+const LIST_W = { min: 200, max: 440, initial: 260 };
+const prefs = {
+  get(key, fallback) { try { const v = localStorage.getItem('padkey.' + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('padkey.' + key, JSON.stringify(value)); } catch { /* not kept; fine */ } },
+};
+const clampListWidth = w => Math.min(LIST_W.max, Math.max(LIST_W.min, Math.round(w)));
+
+/** One row per assignment of the shown device, in drawing order; a long press gets an indented row. */
+function listRows(inst, layout) {
+  const rows = [];
+  for (const c of layout.controls) {
+    if (c.inactive) continue;
+    const keys = c.kind === 'knob' ? [[':cw', ' ↻'], [':ccw', ' ↺']] : [['', '']];
+    for (const [suffix, arrow] of keys) {
+      const b = bindingOf(`${inst.id}/${c.id}${suffix}`);
+      if (!b) continue;
+      const name = (c.label ?? c.id) + arrow;
+      const hasTap = !!(b.press || b.label);
+      if (hasTap) rows.push({ control: c, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false });
+      // A long press goes indented under its tap row; with no tap it stands on its own row.
+      if (b.longPress) rows.push({ control: c, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name });
+    }
+  }
+  return rows;
+}
+
+function renderList() {
+  const pane = $('#list-pane');
+  if (!pane || pane.hidden) return;
+  const ul = $('#assign-list');
+  const inst = shown();
+  const layout = inst && state.layouts[inst.layout];
+  const rows = layout ? listRows(inst, layout) : [];
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.className = 'al-empty';
+    li.textContent = inst ? 'まだ割り当てがありません。図の部品を選んで設定します。' : '機器がありません。';
+    ul.replaceChildren(li);
+    return;
+  }
+  ul.replaceChildren(...rows.map(r => {
+    const li = document.createElement('li');
+    li.dataset.control = r.control.id;
+    if (r.long) li.classList.add('long');
+    li.style.setProperty('--g', `var(--g-${r.control.kind === 'pad' ? 'button' : r.control.kind})`);
+    const name = document.createElement('span');
+    name.className = 'al-name';
+    name.textContent = r.name;
+    const what = document.createElement('span');
+    what.className = 'al-what';
+    what.textContent = r.title || r.sum || '—';
+    if (r.title && r.sum && r.title !== r.sum) {
+      const sum = document.createElement('span');
+      sum.className = 'al-sum';
+      sum.textContent = r.sum;
+      what.append(sum);
+    }
+    li.title = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
+    li.append(name, what);
+    li.addEventListener('click', () => { if (state.selectedControl !== r.control.id) selectControl(r.control.id); });
+    return li;
+  }));
+  markSelected();
+}
+
+function setListOpen(open) {
+  $('#list-pane').hidden = !open;
+  $('#workspace').classList.toggle('list-open', open);
+  $('#list-toggle').setAttribute('aria-pressed', String(open));
+  prefs.set('listOpen', open);
+  renderList();
+}
+
+function setupList() {
+  const ws = $('#workspace');
+  ws.style.setProperty('--list-w', `${clampListWidth(prefs.get('listWidth', LIST_W.initial))}px`);
+  $('#list-toggle').addEventListener('click', () => setListOpen($('#list-pane').hidden));
+  const handle = $('#list-pane .list-resizer');
+  handle.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    const startX = e.clientX;
+    const startW = $('#list-pane').getBoundingClientRect().width;
+    const move = ev => ws.style.setProperty('--list-w', `${clampListWidth(startW + ev.clientX - startX)}px`);
+    const up = () => {
+      handle.classList.remove('dragging');
+      handle.removeEventListener('pointermove', move);
+      prefs.set('listWidth', clampListWidth($('#list-pane').getBoundingClientRect().width));
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up, { once: true });
+  });
+  handle.addEventListener('dblclick', () => {
+    ws.style.setProperty('--list-w', `${LIST_W.initial}px`);
+    prefs.set('listWidth', LIST_W.initial);
+  });
+  setListOpen(!!prefs.get('listOpen', false));
 }
 
 function selectControl(id) {
@@ -384,6 +487,7 @@ async function save(key, binding) {
   try {
     state.config = await backend.setBinding(key, empty ? null : clean);
     renderStage();
+    renderList();
     renderInspector();
   } catch (e) {
     toast(String(e));
@@ -602,6 +706,7 @@ async function main() {
     }
   });
 
+  setupList();
   state.ports = await backend.ports();
   refresh();
   if (!tauri) {

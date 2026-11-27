@@ -9,13 +9,19 @@
 </head>
 <body>
   <header class="appbar">
+    <button id="list-toggle" class="icon-btn list-toggle" aria-label="割り当ての一覧" title="割り当ての一覧" aria-pressed="false" aria-controls="list-pane"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8z"/></svg></button>
     <nav id="device-tabs" class="segmented" aria-label="機器"></nav>
     <button id="add-device" class="icon-btn" aria-label="機器を追加" title="機器を追加" aria-haspopup="menu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
     <button id="profile-btn" class="dropdown" aria-haspopup="menu"><span id="profile-name">共通プロファイル</span><svg class="caret" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button>
     <span class="spacer"></span>
   </header>
 
-  <div class="workspace">
+  <div class="workspace" id="workspace">
+    <aside id="list-pane" class="pane listpane" hidden>
+      <h2 class="pane-title">割り当ての一覧</h2>
+      <ul id="assign-list" class="assign-list"></ul>
+      <div class="list-resizer" role="separator" aria-orientation="vertical" aria-label="一覧の幅" title="ドラッグで幅を変える"></div>
+    </aside>
     <main class="stage">
       <div id="banner" class="banner" hidden>
         <span class="msg"></span>

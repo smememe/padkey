@@ -300,7 +300,6 @@ function textEditor(action, commit, ctx, inSequence) {
   area.setAttribute('aria-label', '入力するテキスト');
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
   const out = [area, el('p', 'hint-small', '指定の文字列を入力します。')];
-  if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
 
@@ -325,7 +324,6 @@ function openEditor(action, commit, ctx, inSequence) {
   input.addEventListener('change', () => commit({ ...action, target: input.value.trim() }));
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
   const out = [row, input, el('p', 'hint-small', '指定したアプリケーション・ファイル・フォルダを開きます。')];
-  if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
 
