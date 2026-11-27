@@ -26,7 +26,9 @@ const backend = tauri ? {
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
 } : (() => {
-  const demo = new URLSearchParams(location.search).has('demo');
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo');
+  let mockTrusted = !params.has('untrusted');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
   const config = {
     format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
@@ -49,7 +51,7 @@ const backend = tauri ? {
       return structuredClone(config);
     },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
-    accessibility: async () => true,
+    accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
     mousePosition: async () => [640, 400],
     tryAction: async () => { throw new Error('ブラウザ表示では実行できません'); },
@@ -388,11 +390,18 @@ function permissionCard() {
   const card = document.createElement('div');
   card.className = 'perm';
   card.innerHTML = '<p>キーを送るには、macOS の「アクセシビリティ」で PadKey を許可する必要があります。</p><button class="btn-tonal">許可する</button>';
-  card.querySelector('button').addEventListener('click', async () => {
-    await backend.accessibility(true);
-    waitForTrust();
-  });
+  card.querySelector('button').addEventListener('click', () => requestPermission());
   return card;
+}
+
+function showPermissionModal(show) {
+  const modal = $('#perm-modal');
+  if (modal) modal.hidden = !show;
+}
+
+async function requestPermission() {
+  await backend.accessibility(true);
+  waitForTrust();
 }
 
 let trustTimer = null;
@@ -403,6 +412,7 @@ function waitForTrust() {
       clearInterval(trustTimer);
       trustTimer = null;
       state.trusted = true;
+      showPermissionModal(false);
       renderInspector();
       log('アクセシビリティが許可されました。キーを送れます。', 'info');
     }
@@ -535,6 +545,12 @@ async function main() {
   if (view.problem) toast(`設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`);
   await migrateOldDevices();
   state.trusted = await backend.accessibility(false);
+  $('#perm-later')?.addEventListener('click', () => showPermissionModal(false));
+  $('#perm-allow')?.addEventListener('click', () => requestPermission());
+  if (!state.trusted) {
+    showPermissionModal(true);
+    waitForTrust();
+  }
 
   $('#banner .act').addEventListener('click', () => {
     state.learning = state.unmatched.layout.id;
@@ -555,7 +571,12 @@ async function main() {
     { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
   ]));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !state.recording) closeMenu(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !state.recording) {
+      closeMenu();
+      showPermissionModal(false);
+    }
+  });
 
   state.ports = await backend.ports();
   refresh();

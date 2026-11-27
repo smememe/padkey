@@ -406,7 +406,18 @@ async fn try_action(action: config::Action, delay_ms: u64) -> Result<(), String>
 
 #[tauri::command]
 fn accessibility(prompt: bool) -> bool {
-    if prompt { sender::request_trust() } else { sender::is_trusted() }
+    if prompt {
+        let trusted = sender::request_trust();
+        #[cfg(target_os = "macos")]
+        if !trusted {
+            let _ = std::process::Command::new("/usr/bin/open")
+                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                .status();
+        }
+        trusted
+    } else {
+        sender::is_trusted()
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
