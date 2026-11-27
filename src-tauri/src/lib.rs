@@ -4,6 +4,7 @@ mod engine;
 mod keymap;
 mod layouts;
 mod midi;
+mod modtap;
 mod runtime;
 mod sender;
 
@@ -447,6 +448,7 @@ pub fn run() {
             app.manage(LoadProblem(problem));
 
             setup_tray(app)?;
+            modtap::start();
 
             let midi_state = Arc::new(midi::MidiState::default());
             app.manage(midi_state.clone());

@@ -13,6 +13,7 @@ use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
 use crate::actions::Executor;
 use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
+use crate::modtap;
 use crate::sender;
 
 pub struct Runtime {
@@ -100,6 +101,7 @@ impl Shared {
         };
         let held = rt.engine.held_modifiers();
         drop(rt);
+        modtap::set_held(&held);
         if on {
             self.wake.notify_all(); // a long press may have started
         }
@@ -152,6 +154,7 @@ impl Shared {
             }
             let held = rt.engine.held_modifiers();
             drop(rt);
+            modtap::set_held(&held);
             for (key, effect) in due {
                 self.send(&key, vec![effect], &held, Some(Fired::LongPress));
             }
@@ -180,6 +183,7 @@ impl Shared {
         rt.commit(next)?;
         let out = rt.config.clone();
         drop(rt);
+        modtap::set_held(&held);
         let _ = sender::post(&released, &held);
         Ok(out)
     }
@@ -192,6 +196,7 @@ impl Shared {
         rt.commit(next)?;
         let out = rt.config.clone();
         drop(rt);
+        modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
         Ok(out)
     }
@@ -201,6 +206,7 @@ impl Shared {
         let released = rt.replace_config(next)?;
         let out = rt.config.clone();
         drop(rt);
+        modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
         Ok(out)
     }
@@ -208,6 +214,7 @@ impl Shared {
     /// Releases any keys currently held down by hold actions (called before the app exits).
     pub fn release_all_keys(&self) {
         let released = self.lock().release_all_keys();
+        modtap::set_held(&[]);
         if !released.is_empty() {
             let _ = sender::post(&released, &[]);
         }
