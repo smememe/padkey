@@ -1,5 +1,6 @@
 //! Key names stored in the config (`KeyboardEvent.code`, i.e. the physical key position) and
-//! their macOS virtual key codes (`kVK_*` in Carbon's Events.h). Ported from the FM-1 runner.
+//! their virtual key codes on macOS (`kVK_*` in Carbon's Events.h) and Windows (`VK_*`).
+//! Ported from the FM-1 runner.
 
 use serde::{Deserialize, Serialize};
 
@@ -59,8 +60,128 @@ const MAC_CODES: &[(&str, u16)] = &[
     ("ShiftLeft", 0x38), ("ControlLeft", 0x3B), ("AltLeft", 0x3A), ("MetaLeft", 0x37),
 ];
 
+/// Windows virtual-key code (`VK_*`) and whether `KEYEVENTF_EXTENDEDKEY` is needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WinKey {
+    pub vk: u16,
+    pub extended: bool,
+}
+
+impl WinKey {
+    pub const fn std(vk: u16) -> Self {
+        WinKey { vk, extended: false }
+    }
+    pub const fn ext(vk: u16) -> Self {
+        WinKey { vk, extended: true }
+    }
+}
+
+/// Keys in `MAC_CODES` that have no Windows virtual-key counterpart.
+#[cfg(test)]
+pub const WIN_UNSUPPORTED: &[&str] = &["NumpadEqual"];
+
+const WIN_CODES: &[(&str, WinKey)] = &[
+    // Letters ('A'..='Z')
+    ("KeyA", WinKey::std(0x41)), ("KeyB", WinKey::std(0x42)), ("KeyC", WinKey::std(0x43)),
+    ("KeyD", WinKey::std(0x44)), ("KeyE", WinKey::std(0x45)), ("KeyF", WinKey::std(0x46)),
+    ("KeyG", WinKey::std(0x47)), ("KeyH", WinKey::std(0x48)), ("KeyI", WinKey::std(0x49)),
+    ("KeyJ", WinKey::std(0x4A)), ("KeyK", WinKey::std(0x4B)), ("KeyL", WinKey::std(0x4C)),
+    ("KeyM", WinKey::std(0x4D)), ("KeyN", WinKey::std(0x4E)), ("KeyO", WinKey::std(0x4F)),
+    ("KeyP", WinKey::std(0x50)), ("KeyQ", WinKey::std(0x51)), ("KeyR", WinKey::std(0x52)),
+    ("KeyS", WinKey::std(0x53)), ("KeyT", WinKey::std(0x54)), ("KeyU", WinKey::std(0x55)),
+    ("KeyV", WinKey::std(0x56)), ("KeyW", WinKey::std(0x57)), ("KeyX", WinKey::std(0x58)),
+    ("KeyY", WinKey::std(0x59)), ("KeyZ", WinKey::std(0x5A)),
+    // Digits ('0'..='9')
+    ("Digit0", WinKey::std(0x30)), ("Digit1", WinKey::std(0x31)), ("Digit2", WinKey::std(0x32)),
+    ("Digit3", WinKey::std(0x33)), ("Digit4", WinKey::std(0x34)), ("Digit5", WinKey::std(0x35)),
+    ("Digit6", WinKey::std(0x36)), ("Digit7", WinKey::std(0x37)), ("Digit8", WinKey::std(0x38)),
+    ("Digit9", WinKey::std(0x39)),
+    // Function keys (VK_F1..=VK_F20)
+    ("F1", WinKey::std(0x70)), ("F2", WinKey::std(0x71)), ("F3", WinKey::std(0x72)),
+    ("F4", WinKey::std(0x73)), ("F5", WinKey::std(0x74)), ("F6", WinKey::std(0x75)),
+    ("F7", WinKey::std(0x76)), ("F8", WinKey::std(0x77)), ("F9", WinKey::std(0x78)),
+    ("F10", WinKey::std(0x79)), ("F11", WinKey::std(0x7A)), ("F12", WinKey::std(0x7B)),
+    ("F13", WinKey::std(0x7C)), ("F14", WinKey::std(0x7D)), ("F15", WinKey::std(0x7E)),
+    ("F16", WinKey::std(0x7F)), ("F17", WinKey::std(0x80)), ("F18", WinKey::std(0x81)),
+    ("F19", WinKey::std(0x82)), ("F20", WinKey::std(0x83)),
+    // Navigation and editing
+    ("Space", WinKey::std(0x20)),
+    ("Enter", WinKey::std(0x0D)),
+    ("Tab", WinKey::std(0x09)),
+    ("Escape", WinKey::std(0x1B)),
+    ("Backspace", WinKey::std(0x08)),
+    ("Delete", WinKey::ext(0x2E)),
+    ("ArrowLeft", WinKey::ext(0x25)),
+    ("ArrowRight", WinKey::ext(0x27)),
+    ("ArrowUp", WinKey::ext(0x26)),
+    ("ArrowDown", WinKey::ext(0x28)),
+    ("Home", WinKey::ext(0x24)),
+    ("End", WinKey::ext(0x23)),
+    ("PageUp", WinKey::ext(0x21)),
+    ("PageDown", WinKey::ext(0x22)),
+    // Symbols (US positions) and JIS keys
+    ("Minus", WinKey::std(0xBD)),        // VK_OEM_MINUS
+    ("Equal", WinKey::std(0xBB)),        // VK_OEM_PLUS
+    ("BracketLeft", WinKey::std(0xDB)),  // VK_OEM_4
+    ("BracketRight", WinKey::std(0xDD)), // VK_OEM_6
+    ("Backslash", WinKey::std(0xDC)),    // VK_OEM_5
+    ("Semicolon", WinKey::std(0xBA)),    // VK_OEM_1
+    ("Quote", WinKey::std(0xDE)),        // VK_OEM_7
+    ("Backquote", WinKey::std(0xC0)),    // VK_OEM_3
+    ("Comma", WinKey::std(0xBC)),        // VK_OEM_COMMA
+    ("Period", WinKey::std(0xBE)),       // VK_OEM_PERIOD
+    ("Slash", WinKey::std(0xBF)),        // VK_OEM_2
+    ("IntlYen", WinKey::std(0xDC)),      // VK_OEM_5
+    ("IntlRo", WinKey::std(0xE2)),       // VK_OEM_102
+    ("Lang1", WinKey::std(0x16)),        // VK_IME_ON
+    ("Lang2", WinKey::std(0x1A)),        // VK_IME_OFF
+    // Numeric keypad (NumpadEnter is VK_RETURN with KEYEVENTF_EXTENDEDKEY; NumpadEqual is unsupported)
+    ("Numpad0", WinKey::std(0x60)),
+    ("Numpad1", WinKey::std(0x61)),
+    ("Numpad2", WinKey::std(0x62)),
+    ("Numpad3", WinKey::std(0x63)),
+    ("Numpad4", WinKey::std(0x64)),
+    ("Numpad5", WinKey::std(0x65)),
+    ("Numpad6", WinKey::std(0x66)),
+    ("Numpad7", WinKey::std(0x67)),
+    ("Numpad8", WinKey::std(0x68)),
+    ("Numpad9", WinKey::std(0x69)),
+    ("NumpadAdd", WinKey::std(0x6B)),
+    ("NumpadSubtract", WinKey::std(0x6D)),
+    ("NumpadMultiply", WinKey::std(0x6A)),
+    ("NumpadDivide", WinKey::ext(0x6F)),
+    ("NumpadDecimal", WinKey::std(0x6E)),
+    ("NumpadEnter", WinKey::ext(0x0D)),
+    // Modifiers on their own (for bindings that hold a modifier)
+    ("ShiftLeft", WinKey::std(0xA0)),   // VK_LSHIFT
+    ("ControlLeft", WinKey::std(0xA2)), // VK_LCONTROL
+    ("AltLeft", WinKey::std(0xA4)),     // VK_LMENU
+    ("MetaLeft", WinKey::ext(0x5B)),    // VK_LWIN
+];
+
 pub fn mac_code(key: &str) -> Option<u16> {
     MAC_CODES.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn win_code(key: &str) -> Option<WinKey> {
+    WIN_CODES.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
+/// Looks up the key name from a macOS virtual-key code (used by Windows `sender::post` to translate
+/// `KeyEvent.code` created by `engine`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn name_from_mac_code(code: u16) -> Option<&'static str> {
+    MAC_CODES.iter().find(|(_, c)| *c == code).map(|(k, _)| *k)
+}
+
+/// Translates a macOS virtual-key code into a Windows virtual-key code.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn win_from_mac_code(code: u16) -> Result<WinKey, String> {
+    let Some(name) = name_from_mac_code(code) else {
+        return Err(format!("この OS では送れないキーです: 0x{code:02X}"));
+    };
+    win_code(name).ok_or_else(|| format!("この OS では送れないキーです: {name}"))
 }
 
 pub fn is_known(key: &str) -> bool {
@@ -97,9 +218,33 @@ mod tests {
     }
 
     #[test]
+    fn win_codes_cover_all_keys_except_explicit_unsupported() {
+        let mac_names: HashSet<&str> = all_keys().collect();
+        let win_names: HashSet<&str> = WIN_CODES.iter().map(|(k, _)| *k).collect();
+        let unsupported: HashSet<&str> = WIN_UNSUPPORTED.iter().copied().collect();
+
+        // No duplicate names in WIN_CODES, and no overlap with WIN_UNSUPPORTED.
+        assert_eq!(win_names.len(), WIN_CODES.len());
+        assert!(win_names.is_disjoint(&unsupported));
+
+        // WIN_CODES union WIN_UNSUPPORTED equals MAC_CODES.
+        let covered: HashSet<&str> = win_names.union(&unsupported).copied().collect();
+        assert_eq!(covered, mac_names);
+    }
+
+    #[test]
     fn lookups() {
         assert_eq!(mac_code("KeyZ"), Some(0x06));
         assert_eq!(mac_code("Nope"), None);
+        assert_eq!(win_code("KeyZ"), Some(WinKey::std(0x5A)));
+        assert_eq!(win_code("MetaLeft"), Some(WinKey::ext(0x5B)));
+        assert_eq!(win_code("Lang1"), Some(WinKey::std(0x16)));
+        assert_eq!(win_code("Lang2"), Some(WinKey::std(0x1A)));
+        assert_eq!(win_code("NumpadEqual"), None);
+        assert_eq!(
+            win_from_mac_code(mac_code("NumpadEqual").unwrap()),
+            Err("この OS では送れないキーです: NumpadEqual".into())
+        );
         assert_eq!(modifier_of("AltLeft"), Some(Modifier::Alt));
     }
 }
