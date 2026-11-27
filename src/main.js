@@ -35,12 +35,14 @@ const backend = tauri ? {
     profiles: [{ id: 'common', name: '共通プロファイル', bindings: demo ? {
       'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
       'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
-      'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longPress: k('KeyS', ['cmd', 'shift']) },
-      'fm1/key.53': { label: 'ペン', press: k('KeyP') },
+      'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
+      'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
+      'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
       'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
       'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
       'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
       'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
+      'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
     } : {} }],
   };
   return {
@@ -89,14 +91,15 @@ const shown = () => instances().find(i => i.id === state.shownId) ?? null;
 const profile = () => state.config.profiles.find(p => p.id === state.profile);
 const bindingOf = key => profile()?.bindings[key] ?? null;
 
-/** Text written on a control for a binding key (label, else the shortcut). */
+/** Text written on a control for a binding key: string for tap-only, {tap, long} when long-press is set, or null. */
 function displayText(key) {
   const b = bindingOf(key);
   if (!b) return null;
-  if (b.label) return b.label;
-  if (b.press) return actionText(b.press);
-  if (b.longPress) return b.longLabel || '長押し ' + actionText(b.longPress);
-  return null;
+  const tap = b.press ? (b.label || actionText(b.press)) : (b.label && !b.longPress ? b.label : null);
+  const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
+  if (!tap && !long) return null;
+  if (!long) return tap;
+  return { tap, long };
 }
 
 // ---------- menus and messages ----------

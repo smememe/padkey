@@ -42,11 +42,13 @@ function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
 
 /**
  * @param {object} layout
- * @param {(key: string) => (string|null)} assigned  text to show for a control id, or
+ * @param {(key: string) => (string|{tap?: string|null, long?: string|null}|null)} assigned
+ *   text (or {tap, long} when a long press is assigned) to show for a control id, or
  *   `${id}:cw` / `${id}:ccw` for knob directions; null when nothing is assigned.
  */
 export function renderLayout(layout, assigned) {
   const svg = el('svg', { viewBox: `0 0 ${layout.width} ${layout.height}`, class: 'layout ' + layout.id, role: 'img', 'aria-label': layout.name });
+  let defs = null;
   for (const s of layout.shapes) {
     if (s.type === 'rect') svg.append(el('rect', { x: s.x, y: s.y, width: s.w, height: s.h, rx: s.r ?? 0, class: 'shape ' + s.style }));
     if (s.type === 'text') svg.append(label(s.x, s.y, s.text, 'shape-text'));
@@ -62,27 +64,76 @@ export function renderLayout(layout, assigned) {
       } else {
         g.append(el('path', { d: `M${c.x + c.r + 5} ${c.y - 8} l9 8 l-9 8 z`, class: 'arrow', 'data-dir': 'cw' }));
         g.append(el('path', { d: `M${c.x - c.r - 5} ${c.y - 8} l-9 8 l9 8 z`, class: 'arrow', 'data-dir': 'ccw' }));
-        const cw = assigned(c.id + ':cw'), ccw = assigned(c.id + ':ccw');
+        const rawCw = assigned(c.id + ':cw'), rawCcw = assigned(c.id + ':ccw');
+        const cw = typeof rawCw === 'object' && rawCw ? rawCw.tap : rawCw;
+        const ccw = typeof rawCcw === 'object' && rawCcw ? rawCcw.tap : rawCcw;
         if (cw || ccw) g.classList.add('assigned');
         g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? '' : ' empty')));
         g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? '' : ' empty')));
       }
     } else {
-      g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
-      const text = assigned(c.id);
+      const raw = assigned(c.id);
+      const tap = typeof raw === 'string' ? raw : (raw?.tap ?? null);
+      const long = typeof raw === 'object' && raw ? (raw.long ?? null) : null;
       const cx = c.x + c.w / 2;
-      if (text) g.classList.add('assigned');
-      {
+      const big = c.kind === 'pad';
+
+      if (long) {
+        g.classList.add('assigned', 'has-long');
+        if (!tap) g.classList.add('tap-empty');
+
+        if (!defs) {
+          defs = el('defs', {});
+          svg.prepend(defs);
+        }
+        const clipId = `clip-${layout.id}-${c.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const clip = el('clipPath', { id: clipId });
+        clip.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0 }));
+        defs.append(clip);
+
+        const midY = c.y + c.h / 2;
+        g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
+        g.append(el('rect', {
+          x: c.x,
+          y: midY,
+          width: c.w,
+          height: c.h / 2,
+          class: 'face-long',
+          'clip-path': `url(#${clipId})`,
+        }));
+        g.append(el('line', {
+          x1: c.x,
+          y1: midY,
+          x2: c.x + c.w,
+          y2: midY,
+          class: 'split-line',
+          'clip-path': `url(#${clipId})`,
+        }));
+        g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face-border' }));
+
+        const isKey = c.kind === 'key';
+        const maxW = c.w - (isKey ? 10 : 6);
+        const tapY = c.y + c.h * (isKey ? 0.30 : 0.26);
+        const longY = c.y + c.h * (isKey ? 0.70 : 0.74);
+        const tapSize = big ? 16 : 11;
+        const longSize = big ? 14 : 10;
+
+        if (tap) {
+          g.append(fitted(cx, tapY, tap, maxW, tapSize, 'assign', 8));
+        }
+        g.append(fitted(cx, longY, long, maxW, longSize, 'assign long', 7));
+      } else {
+        g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
+        if (tap) g.classList.add('assigned');
         // Buttons, keys and pads. Unassigned: the printed name (FX, PLAY / STOP, F3, Pad 1…)
         // small at the bottom. Assigned: only the assignment, centred, with the name hidden
         // (the macropad firmware ignores the printed functions anyway).
-        const big = c.kind === 'pad';
-        if (text) {
+        if (tap) {
           const size = big ? 18 : 12, maxW = c.w - 6;
-          const one = fit(text, maxW, size);
-          const chars = [...text];
-          if (one.text === text || chars.length < 2 || c.h < 30) {
-            g.append(fitted(cx, c.y + c.h / 2, text, maxW, size, 'assign'));
+          const one = fit(tap, maxW, size);
+          const chars = [...tap];
+          if (one.text === tap || chars.length < 2 || c.h < 30) {
+            g.append(fitted(cx, c.y + c.h / 2, tap, maxW, size, 'assign'));
           } else {
             // Too long for one line: break it in the middle and use two lines.
             const half = Math.ceil(chars.length / 2);
@@ -90,7 +141,7 @@ export function renderLayout(layout, assigned) {
             const lh = big ? 20 : 13;
             const ta = fitted(cx, c.y + c.h / 2 - lh / 2, a, maxW, size - 1, 'assign');
             const tb = fitted(cx, c.y + c.h / 2 + lh / 2, b, maxW, size - 1, 'assign');
-            ta.append(el('title', {}, text));
+            ta.append(el('title', {}, tap));
             g.append(ta, tb);
           }
         } else {
