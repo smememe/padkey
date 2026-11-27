@@ -111,3 +111,15 @@ export function pickDefaultInstance(instances, connectedIds) {
     .map(x => x.inst);
   return ordered.find(i => connectedIds.has(i.id)) ?? ordered[0] ?? null;
 }
+
+/**
+ * Decides whether to re-open the accessibility permission modal when an action fires or is tried.
+ * Returns { show: boolean, reminded: boolean } so it can be re-shown at most once per launch after
+ * the user dismissed it with "あとで".
+ */
+export function shouldRemindPermission({ trusted, modalOpen, dismissed, reminded }) {
+  if (trusted || modalOpen || !dismissed || reminded) {
+    return { show: false, reminded: !!reminded };
+  }
+  return { show: true, reminded: true };
+}
