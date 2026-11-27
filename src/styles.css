@@ -27,6 +27,7 @@
   /* Device body, and the colour of the selected control (a deeper purple than the group colours). */
   --body: #3b3842;
   --select: #9b30ff;
+  --selected: #ffffff; /* the control being edited: a white glow (owner 11-28) */
   --hit: var(--md-primary);
   --hit-fill: rgba(208, 188, 255, .28);
   color-scheme: dark;
@@ -137,10 +138,10 @@ button { font: inherit; cursor: pointer; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--select) 60%, transparent); }
-.control.selected .face { stroke: var(--select); stroke-width: 2.5; }
+.control.selected .face { stroke: var(--selected); stroke-width: 2.5; }
 .control.has-long.selected .face { stroke: none; }
-.control.has-long.selected .face-border { stroke: var(--select); stroke-width: 2.5; }
-.control.selected { filter: drop-shadow(0 0 4px rgba(155, 48, 255, .85)); }
+.control.has-long.selected .face-border { stroke: var(--selected); stroke-width: 2.5; }
+.control.selected { filter: drop-shadow(0 0 3px rgba(255, 255, 255, .9)) drop-shadow(0 0 10px rgba(255, 255, 255, .45)); }
 .control.hit .face { fill: color-mix(in srgb, var(--select) 45%, #1c1a20); stroke: var(--select); stroke-width: 2.5; }
 .control.has-long.hit .face { stroke: none; }
 .control.has-long.hit .face-long { fill: color-mix(in srgb, var(--select) 35%, #2b2930); }
@@ -218,7 +219,12 @@ button { font: inherit; cursor: pointer; }
 .text-input:focus { outline: 2px solid var(--md-primary); outline-offset: -1px; border-color: transparent; }
 .text-input.num { width: 88px; }
 .unit { color: var(--md-on-surface-variant); }
-.mouse-pos { flex: 1; font-variant-numeric: tabular-nums; color: var(--md-on-surface); }
+.mouse-pos { flex: 1; font-variant-numeric: tabular-nums; color: var(--md-on-surface); transition: color .2s, background-color .2s; }
+.mouse-pos.just-recorded { color: var(--md-primary); font-weight: 600; }
+.countdown-badge { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 40; pointer-events: none; min-width: 180px; padding: 20px 28px; border-radius: 24px; border: 1px solid var(--md-outline-variant); background: rgba(20, 18, 24, .92); color: var(--md-on-surface); text-align: center; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
+.countdown-num { font-size: 56px; line-height: 64px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--md-primary); }
+.countdown-num.done { font-size: 24px; line-height: 32px; }
+.countdown-sub { margin-top: 6px; font-size: 13px; line-height: 18px; color: var(--md-on-surface-variant); }
 .small-btn { height: 32px; padding: 0 12px; font-size: 13px; justify-self: start; }
 .btn-tonal.small-btn { padding: 0 14px; }
 .btn-text:disabled, .btn-tonal:disabled { opacity: .5; cursor: default; }

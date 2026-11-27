@@ -81,6 +81,39 @@ function iconButton(svg, title, onClick) {
   return b;
 }
 
+let countdownBox = null;
+let countdownHideTimer = null;
+let countdownBusy = false;
+let lastRecordedUntil = 0;
+
+function showCountdown(numText, subText) {
+  clearTimeout(countdownHideTimer);
+  if (!countdownBox) {
+    countdownBox = el('div', 'countdown-badge');
+    countdownBox.setAttribute('aria-live', 'polite');
+    countdownBox.append(el('div', 'countdown-num'), el('div', 'countdown-sub'));
+    document.body.append(countdownBox);
+  }
+  const numEl = countdownBox.querySelector('.countdown-num');
+  const subEl = countdownBox.querySelector('.countdown-sub');
+  numEl.textContent = numText;
+  numEl.classList.toggle('done', String(numText).length > 2);
+  subEl.textContent = subText ?? '';
+  countdownBox.hidden = false;
+}
+
+function finishCountdown(doneText, subText, holdMs = 750) {
+  showCountdown(doneText, subText);
+  countdownHideTimer = setTimeout(() => {
+    if (countdownBox) countdownBox.hidden = true;
+  }, holdMs);
+}
+
+function hideCountdown() {
+  clearTimeout(countdownHideTimer);
+  if (countdownBox) countdownBox.hidden = true;
+}
+
 /**
  * ctx: {
  *   onChange(action|null)   save (only called with complete actions or null),
@@ -159,11 +192,24 @@ function tryButton(action, ctx) {
   b.title = '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
   b.disabled = !isComplete(action);
   b.addEventListener('click', async () => {
+    if (countdownBusy) return;
+    countdownBusy = true;
     b.disabled = true;
-    for (let n = 3; n > 0; n--) { b.textContent = `${n}…`; await new Promise(r => setTimeout(r, 1000)); }
-    b.textContent = '試す';
-    b.disabled = false;
-    try { await ctx.backend.tryAction(action, 0); } catch (e) { ctx.toast(String(e)); }
+    try {
+      for (let n = 3; n > 0; n--) {
+        b.textContent = `${n}…`;
+        showCountdown(String(n), 'アクションを実行します');
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      b.textContent = '試す';
+      b.disabled = false;
+      finishCountdown('実行', actionText(action), 600);
+      await ctx.backend.tryAction(action, 0);
+    } catch (e) {
+      ctx.toast(String(e));
+    } finally {
+      countdownBusy = false;
+    }
   });
   return b;
 }
@@ -186,19 +232,40 @@ function menuEditor(action, commit, ctx, inSequence) {
 function mouseEditor(action, commit, ctx, inSequence) {
   const out = [];
   const pos = el('div', 'action-row');
-  const where = el('span', 'mouse-pos', Number.isFinite(action.x) ? `x ${Math.round(action.x)} / y ${Math.round(action.y)}` : '位置が未設定');
+  const hasPos = Number.isFinite(action.x) && Number.isFinite(action.y);
+  const justRecorded = hasPos && Date.now() < lastRecordedUntil;
+  const where = el(
+    'span',
+    'mouse-pos' + (justRecorded ? ' just-recorded' : ''),
+    hasPos ? `x ${Math.round(action.x)} / y ${Math.round(action.y)}` : '位置が未設定',
+  );
+  if (justRecorded) {
+    setTimeout(() => where.classList.remove('just-recorded'), Math.max(0, lastRecordedUntil - Date.now()));
+  }
   const rec = el('button', 'btn-tonal small-btn', '位置を記録');
   rec.title = '押してから 3 秒以内に、クリックしたい場所へマウスを動かしてください';
   rec.addEventListener('click', async () => {
+    if (countdownBusy) return;
+    countdownBusy = true;
     rec.disabled = true;
-    for (let n = 3; n > 0; n--) { rec.textContent = `${n} 秒後に記録…`; await new Promise(r => setTimeout(r, 1000)); }
     try {
+      for (let n = 3; n > 0; n--) {
+        rec.textContent = `${n} 秒後に記録…`;
+        showCountdown(String(n), 'マウスの位置を記録します');
+        await new Promise(r => setTimeout(r, 1000));
+      }
       const [x, y] = await ctx.backend.mousePosition();
+      const coordText = `x ${Math.round(x)} / y ${Math.round(y)}`;
+      lastRecordedUntil = Date.now() + 1400;
+      finishCountdown(coordText, '記録しました', 900);
       commit({ ...action, x, y });
     } catch (e) {
+      hideCountdown();
       ctx.toast(String(e));
       rec.disabled = false;
       rec.textContent = '位置を記録';
+    } finally {
+      countdownBusy = false;
     }
   });
   pos.append(where, rec);
