@@ -83,6 +83,7 @@ function iconButton(svg, title, onClick) {
 
 let countdownBox = null;
 let countdownHideTimer = null;
+let countdownBusy = false;
 let lastRecordedUntil = 0;
 
 function showCountdown(numText, subText) {
@@ -191,16 +192,24 @@ function tryButton(action, ctx) {
   b.title = '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
   b.disabled = !isComplete(action);
   b.addEventListener('click', async () => {
+    if (countdownBusy) return;
+    countdownBusy = true;
     b.disabled = true;
-    for (let n = 3; n > 0; n--) {
-      b.textContent = `${n}…`;
-      showCountdown(String(n), 'アクションを実行します');
-      await new Promise(r => setTimeout(r, 1000));
+    try {
+      for (let n = 3; n > 0; n--) {
+        b.textContent = `${n}…`;
+        showCountdown(String(n), 'アクションを実行します');
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      b.textContent = '試す';
+      b.disabled = false;
+      finishCountdown('実行', actionText(action), 600);
+      await ctx.backend.tryAction(action, 0);
+    } catch (e) {
+      ctx.toast(String(e));
+    } finally {
+      countdownBusy = false;
     }
-    b.textContent = '試す';
-    b.disabled = false;
-    finishCountdown('実行', actionText(action), 600);
-    try { await ctx.backend.tryAction(action, 0); } catch (e) { ctx.toast(String(e)); }
   });
   return b;
 }
@@ -236,13 +245,15 @@ function mouseEditor(action, commit, ctx, inSequence) {
   const rec = el('button', 'btn-tonal small-btn', '位置を記録');
   rec.title = '押してから 3 秒以内に、クリックしたい場所へマウスを動かしてください';
   rec.addEventListener('click', async () => {
+    if (countdownBusy) return;
+    countdownBusy = true;
     rec.disabled = true;
-    for (let n = 3; n > 0; n--) {
-      rec.textContent = `${n} 秒後に記録…`;
-      showCountdown(String(n), 'マウスの位置を記録します');
-      await new Promise(r => setTimeout(r, 1000));
-    }
     try {
+      for (let n = 3; n > 0; n--) {
+        rec.textContent = `${n} 秒後に記録…`;
+        showCountdown(String(n), 'マウスの位置を記録します');
+        await new Promise(r => setTimeout(r, 1000));
+      }
       const [x, y] = await ctx.backend.mousePosition();
       const coordText = `x ${Math.round(x)} / y ${Math.round(y)}`;
       lastRecordedUntil = Date.now() + 1400;
@@ -253,6 +264,8 @@ function mouseEditor(action, commit, ctx, inSequence) {
       ctx.toast(String(e));
       rec.disabled = false;
       rec.textContent = '位置を記録';
+    } finally {
+      countdownBusy = false;
     }
   });
   pos.append(where, rec);
