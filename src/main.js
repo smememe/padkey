@@ -23,6 +23,8 @@ const backend = tauri ? {
   mousePosition: () => tauri.core.invoke('mouse_position'),
   tryAction: (action, delayMs) => tauri.core.invoke('try_action', { action, delayMs }),
   pickPath: () => tauri.core.invoke('pick_path'),
+  exportConfig: () => tauri.core.invoke('export_config'),
+  importConfig: () => tauri.core.invoke('import_config'),
 } : (() => {
   const demo = new URLSearchParams(location.search).has('demo');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
@@ -564,6 +566,18 @@ async function main() {
   await tauri.event.listen('ports', e => { state.ports = e.payload; refresh(); });
   await tauri.event.listen('midi', e => onMidi(e.payload));
   await tauri.event.listen('fired', e => onFired(e.payload));
+  await tauri.event.listen('config-replaced', e => {
+    stopRecording();
+    state.config = e.payload.config ?? e.payload;
+    state.drafts.clear();
+    state.openLong.clear();
+    state.selectedControl = null;
+    refresh();
+  });
+  await tauri.event.listen('config-io', e => {
+    if (e.payload?.log) log(e.payload.log, 'info');
+    if (e.payload?.error) toast(String(e.payload.error));
+  });
   log(`設定ファイル: ${state.configPath}`, 'info');
 }
 
