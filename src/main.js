@@ -356,8 +356,43 @@ function renderInspector() {
 
   for (const n of controlNotes(c, inst.shift)) {
     const key = `${inst.id}/${n.dir ? `${c.id}:${n.dir}` : c.id}`;
-    box.append(slotEditor(key, n, c.kind === 'knob'));
+    const card = slotEditor(key, n, c.kind === 'knob');
+    // On the line between "右に回す" and "左に回す": swap the two directions (owner 11-28).
+    if (n.dir === 'ccw') card.prepend(knobSwapButton(`${inst.id}/${c.id}:cw`, key));
+    box.append(card);
   }
+}
+
+/** Swaps the right-turn and left-turn bindings of a knob, for when they were set the wrong way round. */
+function knobSwapButton(cwKey, ccwKey) {
+  const btn = document.createElement('button');
+  btn.className = 'knob-swap';
+  btn.title = '右に回すと左に回すを入れ替える';
+  btn.setAttribute('aria-label', '右に回すと左に回すを入れ替える');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 3 3 7h3v8h2V7h3L7 3zm10 18 4-4h-3V9h-2v8h-3l4 4z"/></svg>';
+  const cw = bindingOf(cwKey), ccw = bindingOf(ccwKey);
+  btn.disabled = !cw && !ccw;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    stopRecording();
+    try {
+      state.config = await backend.setBinding(cwKey, ccw ?? null);
+      try {
+        state.config = await backend.setBinding(ccwKey, cw ?? null);
+      } catch (e) {
+        state.config = await backend.setBinding(cwKey, cw ?? null); // put the first one back
+        throw e;
+      }
+      for (const k of [cwKey, ccwKey]) for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
+      log(`${describeKey(cwKey).replace(/ 右$/, '')} の右と左を入れ替えました`, 'info');
+    } catch (e) {
+      toast(`入れ替えられませんでした: ${e}`);
+    }
+    renderStage();
+    renderList();
+    renderInspector();
+  });
+  return btn;
 }
 
 /** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
