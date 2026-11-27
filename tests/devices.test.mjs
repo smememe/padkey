@@ -2,7 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance } from '../src/js/devices.js';
+import {
+  DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, shouldRemindPermission,
+} from '../src/js/devices.js';
 
 const load = id => JSON.parse(readFileSync(new URL(`../src/layouts/${id}.json`, import.meta.url)));
 const layouts = { fm1: load('fm1'), 'smc-pad-pocket': load('smc-pad-pocket') };
@@ -63,4 +65,23 @@ test('default device: FM-1 first, else SMC-PAD, else the first one', () => {
   assert.equal(pickDefaultInstance(inst, new Set()).id, 'fm1');
   const smcFirst = [inst[1], inst[0]];
   assert.equal(pickDefaultInstance(smcFirst, new Set(['smc-1', 'fm1'])).id, 'fm1');
+});
+
+test('permission reminder: re-opens at most once per launch after dismissal', () => {
+  // Already trusted: never remind.
+  assert.deepEqual(
+    shouldRemindPermission({ trusted: true, modalOpen: false, dismissed: true, reminded: false }),
+    { show: false, reminded: false },
+  );
+  // Modal is still open (not dismissed yet): do not remind.
+  assert.deepEqual(
+    shouldRemindPermission({ trusted: false, modalOpen: true, dismissed: false, reminded: false }),
+    { show: false, reminded: false },
+  );
+  // After "あとで" (dismissed: true), the first action or "試す" re-opens the modal once.
+  const first = shouldRemindPermission({ trusted: false, modalOpen: false, dismissed: true, reminded: false });
+  assert.deepEqual(first, { show: true, reminded: true });
+  // Any subsequent action in the same launch does not re-open it again.
+  const second = shouldRemindPermission({ trusted: false, modalOpen: false, dismissed: true, reminded: first.reminded });
+  assert.deepEqual(second, { show: false, reminded: true });
 });

@@ -1,5 +1,5 @@
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes,
+  DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
 import { shortcutText } from './js/keys.js';
@@ -21,12 +21,14 @@ const backend = tauri ? {
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
-  tryAction: (action, delayMs) => tauri.core.invoke('try_action', { action, delayMs }),
+  tryAction: (action, delayMs) => { remindPermissionIfNeeded(); return tauri.core.invoke('try_action', { action, delayMs }); },
   pickPath: () => tauri.core.invoke('pick_path'),
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
 } : (() => {
-  const demo = new URLSearchParams(location.search).has('demo');
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo');
+  let mockTrusted = !params.has('untrusted');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
   const config = {
     format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
@@ -49,10 +51,10 @@ const backend = tauri ? {
       return structuredClone(config);
     },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
-    accessibility: async () => true,
+    accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
     mousePosition: async () => [640, 400],
-    tryAction: async () => { throw new Error('ブラウザ表示では実行できません'); },
+    tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
   };
 })();
@@ -73,6 +75,8 @@ const state = {
   learning: null, // layout id while waiting for "press Pad 1"
   unmatched: null, // {layout, portName, channel, note}
   trusted: true, // Accessibility permission (macOS)
+  permDismissed: false, // true after the user dismissed the startup permission modal with "あとで"
+  permReminded: false, // true once the modal was re-shown after "あとで" (at most once per launch)
   recording: null, // AbortController while a shortcut is being recorded
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
   openLong: new Set(), // binding keys whose long-press section the user opened
@@ -388,11 +392,35 @@ function permissionCard() {
   const card = document.createElement('div');
   card.className = 'perm';
   card.innerHTML = '<p>キーを送るには、macOS の「アクセシビリティ」で PadKey を許可する必要があります。</p><button class="btn-tonal">許可する</button>';
-  card.querySelector('button').addEventListener('click', async () => {
-    await backend.accessibility(true);
-    waitForTrust();
-  });
+  card.querySelector('button').addEventListener('click', () => requestPermission());
   return card;
+}
+
+function showPermissionModal(show) {
+  const modal = $('#perm-modal');
+  if (modal) modal.hidden = !show;
+}
+
+function dismissPermissionModal() {
+  state.permDismissed = true;
+  showPermissionModal(false);
+}
+
+function remindPermissionIfNeeded() {
+  const modal = $('#perm-modal');
+  const res = shouldRemindPermission({
+    trusted: state.trusted,
+    modalOpen: modal ? !modal.hidden : false,
+    dismissed: state.permDismissed,
+    reminded: state.permReminded,
+  });
+  state.permReminded = res.reminded;
+  if (res.show) showPermissionModal(true);
+}
+
+async function requestPermission() {
+  await backend.accessibility(true);
+  waitForTrust();
 }
 
 let trustTimer = null;
@@ -403,6 +431,7 @@ function waitForTrust() {
       clearInterval(trustTimer);
       trustTimer = null;
       state.trusted = true;
+      showPermissionModal(false);
       renderInspector();
       log('アクセシビリティが許可されました。キーを送れます。', 'info');
     }
@@ -499,6 +528,7 @@ function describeKey(bindingKey) {
 }
 
 function onFired(ev) {
+  remindPermissionIfNeeded();
   const b = bindingOf(ev.bindingKey);
   const action = ev.what === 'longPress' ? b?.longPress : b?.press;
   const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
@@ -535,6 +565,12 @@ async function main() {
   if (view.problem) toast(`設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`);
   await migrateOldDevices();
   state.trusted = await backend.accessibility(false);
+  $('#perm-later')?.addEventListener('click', () => dismissPermissionModal());
+  $('#perm-allow')?.addEventListener('click', () => requestPermission());
+  if (!state.trusted) {
+    showPermissionModal(true);
+    waitForTrust();
+  }
 
   $('#banner .act').addEventListener('click', () => {
     state.learning = state.unmatched.layout.id;
@@ -555,7 +591,13 @@ async function main() {
     { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
   ]));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !state.recording) closeMenu(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !state.recording) {
+      closeMenu();
+      const modal = $('#perm-modal');
+      if (modal && !modal.hidden) dismissPermissionModal();
+    }
+  });
 
   state.ports = await backend.ports();
   refresh();

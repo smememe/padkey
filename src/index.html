@@ -36,6 +36,17 @@
     </aside>
   </div>
   <div id="menu" class="menu" role="menu" hidden></div>
+  <div id="perm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="perm-title" hidden>
+    <div class="modal">
+      <h2 id="perm-title" class="modal-title">キーを送るための許可が必要です</h2>
+      <p class="modal-text">MIDI 機器の入力からキー・メニュー・マウスの操作をほかのアプリに送るには、macOS の「アクセシビリティ」の許可が必要です。</p>
+      <p class="modal-text">「許可する」を押すと開くシステム設定の「プライバシーとセキュリティ &gt; アクセシビリティ」で、PadKey をオンにしてください。許可するとこの案内は自動で閉じます。</p>
+      <div class="modal-actions">
+        <button id="perm-later" class="btn-text">あとで</button>
+        <button id="perm-allow" class="btn-filled">許可する</button>
+      </div>
+    </div>
+  </div>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
