@@ -256,14 +256,15 @@ mod imp {
         CUIAutomation, ExpandCollapseState_Collapsed, IUIAutomation, IUIAutomationCondition,
         IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
         IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, TreeScope_Children,
-        TreeScope_Descendants, TreeScope_Subtree, UIA_ControlTypePropertyId,
-        UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
-        UIA_MenuBarControlTypeId, UIA_MenuItemControlTypeId,
+        TreeScope_Subtree, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
+        UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_MenuBarControlTypeId,
+        UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY,
+        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+        KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+        MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
+        MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, SetCursorPos,
@@ -302,6 +303,7 @@ mod imp {
         let mut inputs = Vec::with_capacity(events.len());
         for e in events {
             let win_key = keymap::win_from_mac_code(e.code)?;
+            let scan = unsafe { MapVirtualKeyW(win_key.vk as u32, MAPVK_VK_TO_VSC) } as u16;
             let mut flags = KEYBD_EVENT_FLAGS(0);
             if win_key.extended {
                 flags |= KEYEVENTF_EXTENDEDKEY;
@@ -309,7 +311,7 @@ mod imp {
             if !e.down {
                 flags |= KEYEVENTF_KEYUP;
             }
-            inputs.push(key_input(win_key.vk, 0, flags));
+            inputs.push(key_input(win_key.vk, scan, flags));
         }
         send_inputs(&inputs)
     }
@@ -501,14 +503,70 @@ mod imp {
         Err("メニューを押せませんでした (Invoke パターンに対応していません)".into())
     }
 
-    fn menu_item_condition(uia: &IUIAutomation) -> Result<IUIAutomationCondition, String> {
+    fn control_type_condition(
+        uia: &IUIAutomation,
+        control_type: i32,
+    ) -> Result<IUIAutomationCondition, String> {
         unsafe {
-            uia.CreatePropertyCondition(
-                UIA_ControlTypePropertyId,
-                &VARIANT::from(UIA_MenuItemControlTypeId.0),
-            )
+            uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))
         }
         .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))
+    }
+
+    /// Finds the MenuItems of the submenu opened by `item`:
+    /// 1. Look for a Menu control under `item` (Children) and take its Children MenuItems.
+    /// 2. Otherwise look for a popup Menu control under the desktop root (`GetRootElement` Children,
+    ///    where Win32 `#32768` popup menus live) and take its Children MenuItems.
+    /// Retries every 50 ms up to 500 ms for slow-opening menus.
+    fn submenu_items(
+        uia: &IUIAutomation,
+        item: &IUIAutomationElement,
+        menu_cond: &IUIAutomationCondition,
+        item_cond: &IUIAutomationCondition,
+    ) -> Vec<IUIAutomationElement> {
+        const RETRIES: usize = 10;
+        const INTERVAL: Duration = Duration::from_millis(50);
+
+        for attempt in 0..=RETRIES {
+            // 1. Menu controls directly under `item`.
+            let child_menus = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
+                .map(collect_elements)
+                .unwrap_or_default();
+            let from_item: Vec<IUIAutomationElement> = child_menus
+                .iter()
+                .flat_map(|m| {
+                    unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                        .map(collect_elements)
+                        .unwrap_or_default()
+                })
+                .collect();
+            if !from_item.is_empty() {
+                return from_item;
+            }
+
+            // 2. Top-level popup Menu controls under the root element.
+            if let Ok(root) = unsafe { uia.GetRootElement() } {
+                let popup_menus = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default();
+                let from_root: Vec<IUIAutomationElement> = popup_menus
+                    .iter()
+                    .flat_map(|m| {
+                        unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                            .map(collect_elements)
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                if !from_root.is_empty() {
+                    return from_root;
+                }
+            }
+
+            if attempt < RETRIES {
+                thread::sleep(INTERVAL);
+            }
+        }
+        vec![]
     }
 
     /// Presses a menu item of the frontmost app by its titles, from the menu bar down.
@@ -529,14 +587,9 @@ mod imp {
         let window = unsafe { uia.ElementFromHandle(hwnd) }
             .map_err(|_| "いちばん手前のアプリが見つかりません".to_string())?;
 
-        let bar_cond = unsafe {
-            uia.CreatePropertyCondition(
-                UIA_ControlTypePropertyId,
-                &VARIANT::from(UIA_MenuBarControlTypeId.0),
-            )
-        }
-        .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))?;
-        let item_cond = menu_item_condition(&uia)?;
+        let bar_cond = control_type_condition(&uia, UIA_MenuBarControlTypeId.0)?;
+        let menu_cond = control_type_condition(&uia, UIA_MenuControlTypeId.0)?;
+        let item_cond = control_type_condition(&uia, UIA_MenuItemControlTypeId.0)?;
 
         // Prefer the application menu bar (excluding the window's system menu bar if there are multiple).
         let bars = unsafe { window.FindAll(TreeScope_Subtree, &bar_cond) }
@@ -565,17 +618,7 @@ mod imp {
                 return invoke_menu_item(&item);
             }
             expand_menu_item(&item)?;
-            // Look for submenu items first under the expanded item itself, then inside the window
-            // (some frameworks mount popup menus as top-level children of the window).
-            let mut next = unsafe { item.FindAll(TreeScope_Descendants, &item_cond) }
-                .map(collect_elements)
-                .unwrap_or_default();
-            if next.is_empty() {
-                next = unsafe { window.FindAll(TreeScope_Descendants, &item_cond) }
-                    .map(collect_elements)
-                    .unwrap_or_default();
-            }
-            items = next;
+            items = submenu_items(&uia, &item, &menu_cond, &item_cond);
         }
         Err("メニューが指定されていません".into())
     }

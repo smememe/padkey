@@ -25,17 +25,6 @@ impl Modifier {
             Modifier::Cmd => 0x37,
         }
     }
-
-    /// Windows virtual-key code of the left-hand modifier key (`Cmd` maps to `VK_LWIN`).
-    #[allow(dead_code)]
-    pub fn win_code(self) -> WinKey {
-        match self {
-            Modifier::Ctrl => WinKey::std(0xA2),  // VK_LCONTROL
-            Modifier::Alt => WinKey::std(0xA4),   // VK_LMENU
-            Modifier::Shift => WinKey::std(0xA0), // VK_LSHIFT
-            Modifier::Cmd => WinKey::ext(0x5B),   // VK_LWIN
-        }
-    }
 }
 
 const MAC_CODES: &[(&str, u16)] = &[
@@ -88,7 +77,7 @@ impl WinKey {
 }
 
 /// Keys in `MAC_CODES` that have no Windows virtual-key counterpart.
-#[allow(dead_code)]
+#[cfg(test)]
 pub const WIN_UNSUPPORTED: &[&str] = &["NumpadEqual"];
 
 const WIN_CODES: &[(&str, WinKey)] = &[
@@ -174,20 +163,20 @@ pub fn mac_code(key: &str) -> Option<u16> {
     MAC_CODES.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn win_code(key: &str) -> Option<WinKey> {
     WIN_CODES.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
 }
 
 /// Looks up the key name from a macOS virtual-key code (used by Windows `sender::post` to translate
 /// `KeyEvent.code` created by `engine`).
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn name_from_mac_code(code: u16) -> Option<&'static str> {
     MAC_CODES.iter().find(|(_, c)| *c == code).map(|(k, _)| *k)
 }
 
 /// Translates a macOS virtual-key code into a Windows virtual-key code.
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn win_from_mac_code(code: u16) -> Result<WinKey, String> {
     let Some(name) = name_from_mac_code(code) else {
         return Err(format!("この OS では送れないキーです: 0x{code:02X}"));
