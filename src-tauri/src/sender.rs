@@ -1,6 +1,6 @@
 //! Talks to the system: posts keys, clicks and text, and presses menu items.
 //! macOS: CGEvent and the Accessibility API (both need the Accessibility permission).
-//! Windows: not yet (stage 4).
+//! Windows: SendInput and UI Automation.
 
 use crate::config::MouseButton;
 use crate::engine::KeyEvent;
@@ -239,7 +239,357 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::*;
+    use std::mem::size_of;
+    use std::thread;
+    use std::time::Duration;
+
+    use crate::keymap;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, ExpandCollapseState_Collapsed, IUIAutomation, IUIAutomationCondition,
+        IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
+        IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, TreeScope_Children,
+        TreeScope_Descendants, TreeScope_Subtree, UIA_ControlTypePropertyId,
+        UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
+        UIA_MenuBarControlTypeId, UIA_MenuItemControlTypeId,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN,
+        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetForegroundWindow, SetCursorPos,
+    };
+
+    fn send_inputs(inputs: &[INPUT]) -> Result<(), String> {
+        if inputs.is_empty() {
+            return Ok(());
+        }
+        let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+        if sent as usize != inputs.len() {
+            return Err("入力を送れませんでした (SendInput)".into());
+        }
+        Ok(())
+    }
+
+    fn key_input(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(vk),
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: OWN_EVENT_MARK as usize,
+                },
+            },
+        }
+    }
+
+    /// `also_held`: on Windows, SendInput relies on the OS's global key state rather than per-event
+    /// modifier flags. Modifiers held by a hold action are already pressed down at hold start and
+    /// released at hold end, so `also_held` is intentionally unused here.
+    pub fn post(events: &[KeyEvent], _also_held: &[Modifier]) -> Result<(), String> {
+        let mut inputs = Vec::with_capacity(events.len());
+        for e in events {
+            let win_key = keymap::win_from_mac_code(e.code)?;
+            let mut flags = KEYBD_EVENT_FLAGS(0);
+            if win_key.extended {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            if !e.down {
+                flags |= KEYEVENTF_KEYUP;
+            }
+            inputs.push(key_input(win_key.vk, 0, flags));
+        }
+        send_inputs(&inputs)
+    }
+
+    /// Types text as Unicode key events (20 UTF-16 units per batch), without the clipboard.
+    pub fn type_text(text: &str) -> Result<(), String> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        for chunk in units.chunks(20) {
+            let mut inputs = Vec::with_capacity(chunk.len() * 2);
+            for &unit in chunk {
+                inputs.push(key_input(0, unit, KEYEVENTF_UNICODE));
+                inputs.push(key_input(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+            }
+            send_inputs(&inputs)?;
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    /// The pointer position (global screen coordinates).
+    pub fn mouse_position() -> Result<(f64, f64), String> {
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt) }.map_err(|_| "マウスの位置を読めませんでした".to_string())?;
+        Ok((pt.x as f64, pt.y as f64))
+    }
+
+    pub fn click(x: f64, y: f64, button: MouseButton, clicks: u8, restore: bool) -> Result<(), String> {
+        let before = if restore { mouse_position().ok() } else { None };
+        unsafe { SetCursorPos(x.round() as i32, y.round() as i32) }
+            .map_err(|_| "マウスを移動できませんでした".to_string())?;
+        thread::sleep(Duration::from_millis(15));
+        let (down_flag, up_flag) = match button {
+            MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+            MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        };
+        for _ in 1..=clicks.max(1) {
+            let pair = [
+                INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: 0,
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: down_flag,
+                            time: 0,
+                            dwExtraInfo: OWN_EVENT_MARK as usize,
+                        },
+                    },
+                },
+                INPUT {
+                    r#type: INPUT_MOUSE,
+                    Anonymous: INPUT_0 {
+                        mi: MOUSEINPUT {
+                            dx: 0,
+                            dy: 0,
+                            mouseData: 0,
+                            dwFlags: up_flag,
+                            time: 0,
+                            dwExtraInfo: OWN_EVENT_MARK as usize,
+                        },
+                    },
+                },
+            ];
+            send_inputs(&pair)?;
+            thread::sleep(Duration::from_millis(30));
+        }
+        if let Some((bx, by)) = before {
+            unsafe { SetCursorPos(bx.round() as i32, by.round() as i32) }
+                .map_err(|_| "マウスを元の位置に戻せませんでした".to_string())?;
+        }
+        Ok(())
+    }
+
+    // ---- UI Automation: menu items ----
+
+    fn collect_elements(arr: IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
+        let count = unsafe { arr.Length() }.unwrap_or(0);
+        let mut out = Vec::with_capacity(count.max(0) as usize);
+        for i in 0..count {
+            if let Ok(el) = unsafe { arr.GetElement(i) } {
+                out.push(el);
+            }
+        }
+        out
+    }
+
+    fn element_name(el: &IUIAutomationElement) -> String {
+        unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default()
+    }
+
+    fn element_enabled(el: &IUIAutomationElement) -> bool {
+        unsafe { el.CurrentIsEnabled() }.map(|b| b.as_bool()).unwrap_or(true)
+    }
+
+    /// Strips access-key mnemonics such as "ファイル(&F)" or "&File" so "ファイル" / "File" matches.
+    fn strip_mnemonic(title: &str) -> String {
+        let mut s = title.to_string();
+        // Remove Japanese-style parenthesized access keys like "(&F)" or "（&F）".
+        for (open, close) in [("(&", ")"), ("（&", "）")] {
+            while let Some(start) = s.find(open) {
+                let after = &s[start + open.len()..];
+                if let Some(end) = after.find(close) {
+                    if end <= 4 {
+                        s.replace_range(start..start + open.len() + end + close.len(), "");
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+        // Remove standalone '&' before an access key letter (keep "&&" as "&").
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '&' {
+                if chars.peek() == Some(&'&') {
+                    out.push(chars.next().unwrap());
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    fn win_menu_matches(actual: &str, wanted: &str) -> bool {
+        menu_title_matches(actual, wanted) || menu_title_matches(&strip_mnemonic(actual), wanted)
+    }
+
+    fn find_matching(
+        candidates: Vec<IUIAutomationElement>,
+        wanted: &str,
+    ) -> Option<IUIAutomationElement> {
+        candidates.into_iter().find(|el| win_menu_matches(&element_name(el), wanted))
+    }
+
+    fn expand_menu_item(el: &IUIAutomationElement) -> Result<(), String> {
+        if let Ok(pat) = unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+        } {
+            let state = unsafe { pat.CurrentExpandCollapseState() };
+            if state == Ok(ExpandCollapseState_Collapsed) {
+                let _ = unsafe { pat.Expand() };
+                thread::sleep(Duration::from_millis(40));
+            }
+            return Ok(());
+        }
+        if let Ok(inv) =
+            unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
+        {
+            let _ = unsafe { inv.Invoke() };
+            thread::sleep(Duration::from_millis(40));
+            return Ok(());
+        }
+        if let Ok(leg) = unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            )
+        } {
+            let _ = unsafe { leg.DoDefaultAction() };
+            thread::sleep(Duration::from_millis(40));
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    fn invoke_menu_item(el: &IUIAutomationElement) -> Result<(), String> {
+        if let Ok(inv) =
+            unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
+        {
+            return unsafe { inv.Invoke() }
+                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+        }
+        if let Ok(leg) = unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                UIA_LegacyIAccessiblePatternId,
+            )
+        } {
+            return unsafe { leg.DoDefaultAction() }
+                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+        }
+        if let Ok(pat) = unsafe {
+            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+        } {
+            return unsafe { pat.Expand() }
+                .map_err(|e| format!("メニューを押せませんでした ({e})"));
+        }
+        Err("メニューを押せませんでした (Invoke パターンに対応していません)".into())
+    }
+
+    fn menu_item_condition(uia: &IUIAutomation) -> Result<IUIAutomationCondition, String> {
+        unsafe {
+            uia.CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &VARIANT::from(UIA_MenuItemControlTypeId.0),
+            )
+        }
+        .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))
+    }
+
+    /// Presses a menu item of the frontmost app by its titles, from the menu bar down.
+    pub fn press_menu(path: &[String]) -> Result<(), String> {
+        if path.is_empty() {
+            return Err("メニューが指定されていません".into());
+        }
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let uia: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                .map_err(|e| format!("UI Automation を初期化できませんでした ({e})"))?;
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return Err("いちばん手前のアプリが見つかりません".into());
+        }
+        let window = unsafe { uia.ElementFromHandle(hwnd) }
+            .map_err(|_| "いちばん手前のアプリが見つかりません".to_string())?;
+
+        let bar_cond = unsafe {
+            uia.CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &VARIANT::from(UIA_MenuBarControlTypeId.0),
+            )
+        }
+        .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))?;
+        let item_cond = menu_item_condition(&uia)?;
+
+        // Prefer the application menu bar (excluding the window's system menu bar if there are multiple).
+        let bars = unsafe { window.FindAll(TreeScope_Subtree, &bar_cond) }
+            .map(collect_elements)
+            .unwrap_or_default();
+        if bars.is_empty() {
+            return Err("いちばん手前のアプリのメニューバーが見つかりません".into());
+        }
+        let mut items: Vec<IUIAutomationElement> = bars
+            .iter()
+            .flat_map(|b| {
+                unsafe { b.FindAll(TreeScope_Children, &item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default()
+            })
+            .collect();
+
+        for (depth, wanted) in path.iter().enumerate() {
+            let Some(item) = find_matching(items, wanted) else {
+                return Err(format!("メニュー「{}」が見つかりません", path[..=depth].join(" > ")));
+            };
+            if depth + 1 == path.len() {
+                if !element_enabled(&item) {
+                    return Err(format!("メニュー「{}」は今は使えません (灰色)", path.join(" > ")));
+                }
+                return invoke_menu_item(&item);
+            }
+            expand_menu_item(&item)?;
+            // Look for submenu items first under the expanded item itself, then inside the window
+            // (some frameworks mount popup menus as top-level children of the window).
+            let mut next = unsafe { item.FindAll(TreeScope_Descendants, &item_cond) }
+                .map(collect_elements)
+                .unwrap_or_default();
+            if next.is_empty() {
+                next = unsafe { window.FindAll(TreeScope_Descendants, &item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default();
+            }
+            items = next;
+        }
+        Err("メニューが指定されていません".into())
+    }
+
+    pub fn is_trusted() -> bool {
+        true
+    }
+
+    pub fn request_trust() -> bool {
+        true
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod imp {
     use super::*;
 
