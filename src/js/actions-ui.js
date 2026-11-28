@@ -238,15 +238,75 @@ function menuEditor(action, commit, ctx, inSequence) {
   let loadSeq = 0;
 
   const topRow = el('div', 'menu-picker-bar');
-  const appSelect = el('select', 'menu-app-select');
-  appSelect.setAttribute('aria-label', 'メニューを読み取るアプリ');
+  const appPicker = el('div', 'menu-app-picker');
+  const appBtn = el('button', 'menu-app-btn');
+  appBtn.type = 'button';
+  appBtn.setAttribute('aria-label', 'メニューを読み取るアプリ');
+  const appBtnIcon = el('img', 'app-icon');
+  appBtnIcon.alt = '';
+  appBtnIcon.hidden = true;
+  const appBtnName = el('span', 'menu-app-name', 'アプリを選択…');
+  const appBtnCaret = el('span', 'menu-app-caret');
+  appBtnCaret.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
+  appBtn.append(appBtnIcon, appBtnName, appBtnCaret);
+
+  const appList = el('div', 'menu-app-list');
+  appList.hidden = true;
+  appPicker.append(appBtn, appList);
+
   const reloadBtn = iconButton(
     '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
     'アプリとメニューを再読み込み',
     () => loadApps(selectedPid),
   );
   reloadBtn.type = 'button';
-  topRow.append(appSelect, reloadBtn);
+  topRow.append(appPicker, reloadBtn);
+
+  function setSelectedAppDisplay(app) {
+    if (!app) {
+      appBtnIcon.removeAttribute('src');
+      appBtnIcon.hidden = true;
+      appBtnName.textContent = '(起動中のアプリがありません)';
+      return;
+    }
+    appBtnName.textContent = app.name;
+    if (app.icon) {
+      appBtnIcon.src = app.icon;
+      appBtnIcon.hidden = false;
+    } else {
+      appBtnIcon.removeAttribute('src');
+      appBtnIcon.hidden = true;
+    }
+  }
+
+  function renderAppList() {
+    appList.replaceChildren();
+    for (const a of loadedApps) {
+      const item = el('button', 'menu-app-option' + (a.pid === selectedPid ? ' selected' : ''));
+      item.type = 'button';
+      if (a.icon) {
+        const img = el('img', 'app-icon');
+        img.src = a.icon;
+        img.alt = '';
+        item.append(img);
+      } else {
+        item.append(el('span', 'app-icon-placeholder'));
+      }
+      item.append(el('span', 'menu-app-option-name', a.name));
+      item.addEventListener('click', () => {
+        appList.hidden = true;
+        setSelectedAppDisplay(a);
+        loadMenusFor(a.pid);
+      });
+      appList.append(item);
+    }
+  }
+
+  appBtn.addEventListener('click', () => {
+    if (!loadedApps.length) return;
+    appList.hidden = !appList.hidden;
+    if (!appList.hidden) renderAppList();
+  });
 
   const searchInput = el('input', 'text-input menu-search');
   searchInput.type = 'search';
@@ -368,7 +428,8 @@ function menuEditor(action, commit, ctx, inSequence) {
 
   async function loadApps(preferPid = null) {
     const seq = ++loadSeq;
-    appSelect.disabled = true;
+    appBtn.disabled = true;
+    appList.hidden = true;
     reloadBtn.disabled = true;
     currentTree = [];
     treeBox.replaceChildren();
@@ -380,38 +441,29 @@ function menuEditor(action, commit, ctx, inSequence) {
       const apps = await ctx.backend.runningApps();
       if (seq !== loadSeq) return;
       loadedApps = Array.isArray(apps) ? apps : [];
-      appSelect.replaceChildren();
       if (!loadedApps.length) {
-        const opt = el('option', null, '(起動中のアプリがありません)');
-        opt.value = '';
-        appSelect.append(opt);
+        setSelectedAppDisplay(null);
         setStatus('メニューを読み取れるアプリが見つかりません', true);
         return;
       }
-      for (const a of loadedApps) {
-        const opt = el('option', null, a.name);
-        opt.value = String(a.pid);
-        appSelect.append(opt);
-      }
-      const targetPid = preferPid && loadedApps.some(a => a.pid === Number(preferPid))
-        ? Number(preferPid)
-        : loadedApps[0].pid;
-      appSelect.value = String(targetPid);
-      appSelect.disabled = false;
-      await loadMenusFor(targetPid);
+      const prefName = ctx.preferredApp?.trim().toLowerCase();
+      const targetApp = (preferPid && loadedApps.find(a => a.pid === Number(preferPid)))
+        || (prefName && loadedApps.find(a => a.name.trim().toLowerCase() === prefName))
+        || loadedApps[0];
+      setSelectedAppDisplay(targetApp);
+      appBtn.disabled = false;
+      renderAppList();
+      await loadMenusFor(targetApp.pid);
     } catch (e) {
       if (seq !== loadSeq) return;
-      appSelect.replaceChildren(el('option', null, '(一覧を取得できません)'));
+      appBtnName.textContent = '(一覧を取得できません)';
+      appBtnIcon.hidden = true;
       setStatus(String(e), true);
     } finally {
       if (seq === loadSeq) reloadBtn.disabled = false;
     }
   }
 
-  appSelect.addEventListener('change', () => {
-    const pid = Number(appSelect.value);
-    if (pid) loadMenusFor(pid);
-  });
   searchInput.addEventListener('input', () => renderTree());
 
   pickBtn.addEventListener('click', () => {

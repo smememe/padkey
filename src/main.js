@@ -31,7 +31,13 @@ const backend = tauri ? {
   importProfiles: () => tauri.core.invoke('import_profiles'),
   runningApps: () => tauri.core.invoke('running_apps'),
   appMenus: pid => tauri.core.invoke('app_menus', { pid }),
+  appIcon: name => tauri.core.invoke('app_icon', { name }),
 } : (() => {
+  const MOCK_ICONS = {
+    'CLIP STUDIO PAINT': 'data:image/png;base64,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',
+    'Adobe Photoshop 2026': 'data:image/png;base64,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',
+    'Finder': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAAAeGVYSWZNTQAqAAAACAAEARoABQAAAAEAAAA+ARsABQAAAAEAAABGASgAAwAAAAEAAgAAh2kABAAAAAEAAABOAAAAAAAAAJAAAAABAAAAkAAAAAEAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAIKADAAQAAAABAAAAIAAAAAB+C9pSAAAACXBIWXMAABYlAAAWJQFJUiTwAAABnWlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iWE1QIENvcmUgNi4wLjAiPgogICA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPgogICAgICA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIgogICAgICAgICAgICB4bWxuczpleGlmPSJodHRwOi8vbnMuYWRvYmUuY29tL2V4aWYvMS4wLyI+CiAgICAgICAgIDxleGlmOlBpeGVsWERpbWVuc2lvbj4yNTY8L2V4aWY6UGl4ZWxYRGltZW5zaW9uPgogICAgICAgICA8ZXhpZjpQaXhlbFlEaW1lbnNpb24+MjU2PC9leGlmOlBpeGVsWURpbWVuc2lvbj4KICAgICAgPC9yZGY6RGVzY3JpcHRpb24+CiAgIDwvcmRmOlJERj4KPC94OnhtcG1ldGE+Cl6wHhsAAAXpSURBVFgJ7VdNbFRVFD7vvZnXYYbOjHQsFAyRQOSnKmjBYCRC0iILgi4IJCxdkUajLtSFceGCuHCpbFwYf1j4B6ZKFEWbSDSRKC2C1qagmAoRqZ0ype30zZv34/fdmTfz3sxUlmw4yXn33PvOPec755573ozIbbrFGdAW8j8y8pH5TKa3Z8qJb7D8WK4sWpvjiO5gg+OBMdocwTZkDyNZyD6ffklcZ1K88m8yPjgk+/dTrYlaAuj7e2rbBSv9Wn5W32prmub5tFkhPxDCczpdiFzsiHmnpXTjRdm65PtGtSYAfeMT285aHcfhPCulRvWGOcBk4yIH7hRZijHARsDXkaIzcyKnb2CPCda9ghTze2RbZwREBMArx99MvrXmyVOXZ+Obb+ocNg3wJ90ij2chtCAm5tiUSP9FkbyOiVc+I+fe3i4HDxYDdS7X6LuVO3um5uI9MoOl8k0Y2elOiOyuOmf0jUzj+5aIvLEGYJENcWB7xc4eSDWKAJjyU922I5qqMFVt0FtoBMDeTCULLtXgvRUT1N4OkU2LIXiwbbZvgFSjCADHM3MeI1cWMYadN64hv7sQHakcck61ABDXbTBLYGOKiuQYKqZOsboIgLbXVnMaeeGKhjvom22VVRhdkURUaRELK+XqLWBBWZYtuq5JPI6qBHHNxCPDglEBwUeIIhlwHU1XKMORw1nbpXOS/OJwPTO40Y/g7JcAvoVwCYCswcl7H34un544pWS1jv0MXMeoBN+IFH40A3DsB85DKLUiKih/tdJxuB1O+5BIdpYSHAe9gdFMTF6XsutKiY7BOt7bAKaaFG1jHqYmAE1HAGel3HrRtiDfNABqx6FuQWHN4B27YQDAYWE+th3pj0kRh+/7muA0hE586Ab7aSOgCAAVPfNVdRQo+amc+ItzlXU43ITol+IKzkFXRcb0kuBk9drVCpBVtaEjLQZBMnKuRQ69Ao5bFTnMKZUaAFTeVp94t2MpVGCwBAD0HWRAaTDSEPEIYgjTq2aActh8JANMYeWqhCw0iAzgIWRAnT0mZRhmFiIgQns0HIEBHXUEsG9iz8IAkAGfIMIaIWMU6ejYRZGHlyObMHYfegHTi7prSQoA7Hm0CW7D7az1YSxFM9DqCBgyHATElL8zVOE70Fw+fkKEN96pAuB7XhQDll04JIAYxqAI2ZTCRPM1UjUQZICIIbf9dVZkHsjogGtkesFcB/MI5qHHorMw2phT/vWXP2Rm3lFyCfMagFAwsBKtSZefXzogCDKUzbGTkvnqBdEL+Uom+J4MRxpGAmAx0gmXZ4u2DHxwVAa/HJR5FApBkVURYjT/D4Bn4zShpCzRGuSZzc9LKb1OMieeluT5o6LPTleyAUNMBENgw5mZK8nPPw7Lu4cPy/SsJbv2HQBGU9CZFUC3atf0XLWNW0kNNaCzgVUAcCShv1oP9ovd9agsGntfMhdPoLHfJV56pSQzaTmJCihcn5b8xDUx4inp3tora9bfK4ZhCL6sqgZYeDPzsIVsmZ4e+ZkTAeAXrbyGKlENSXmvP7zObpnrOCRz01clNjUqsdkrYhcKSHOnZJbdI6s39UpH5zLc+ZjqES5TjQJkEfKG/P5PpSEtci2cZZ0iAIzi5KjjL/NxBCzk1tTeJQ4ZDhK4Bdt3ixTwA4ZnzJ9iNlMdEKxk8NUcuyZyflwk3e5L1pscDV5zjNyCxReODMWdEsoexBpoxXRAhsMbKIeRy3CCD6yJD06YFyG0LNr1FcT7+jcwBcBdCXt4+Z9HcInr1BRpqn+4r5y9/6jjGRkFoK7bJLEppXBkvevwaUY2wt2QV/PSvyLDAOgizFU5d3pjYmTvwLMbB8OGmgDwZeqpszvd9NpXXS/R4+k8xRBhxgW1iAedBk2oplXViSMradP3u9qtoVX62EufPffA1zWdqqDsNC5ynr17R7a869AWL9G5XjMSOR9/THRN1/jrxkBE/KiY4DhlrHGu1rFXxz8JQ/NLcd2aTHoTo8kfXv5pYODbQis/t9dueQb+A5XdruehB807AAAAAElFTkSuQmCC',
+  };
   const params = new URLSearchParams(location.search);
   const demo = params.has('demo');
   let mockTrusted = !params.has('untrusted');
@@ -95,10 +101,11 @@ const backend = tauri ? {
     },
     importProfiles: async () => null,
     runningApps: async () => [
-      { pid: 101, name: 'CLIP STUDIO PAINT' },
-      { pid: 102, name: 'Adobe Photoshop 2026' },
-      { pid: 103, name: 'Finder' },
+      { pid: 101, name: 'CLIP STUDIO PAINT', icon: MOCK_ICONS['CLIP STUDIO PAINT'] },
+      { pid: 102, name: 'Adobe Photoshop 2026', icon: MOCK_ICONS['Adobe Photoshop 2026'] },
+      { pid: 103, name: 'Finder', icon: MOCK_ICONS['Finder'] },
     ],
+    appIcon: async name => MOCK_ICONS[name] ?? null,
     appMenus: async pid => {
       if (pid === 103) {
         return [
@@ -167,6 +174,7 @@ const state = {
   recording: null, // AbortController while a shortcut is being recorded
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
   openLong: new Set(), // binding keys whose long-press section the user opened
+  appIcons: new Map(), // appName -> icon data URL (`data:image/png;base64,...`)
 };
 
 const $ = sel => document.querySelector(sel);
@@ -199,7 +207,7 @@ function displayText(key) {
 
 // ---------- menus and messages ----------
 
-/** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
+/** A Material 3 style menu under `anchor`. items: {label, icon, action, checked, disabled} or {divider}. */
 function openMenu(anchor, items) {
   const menu = $('#menu');
   if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
@@ -209,9 +217,21 @@ function openMenu(anchor, items) {
     b.className = 'menu-item';
     b.setAttribute('role', 'menuitem');
     b.disabled = !!it.disabled;
-    b.innerHTML = '<span class="check"></span><span class="txt"></span>';
-    b.querySelector('.check').textContent = it.checked ? '✓' : '';
-    b.querySelector('.txt').textContent = it.label;
+    const chk = document.createElement('span');
+    chk.className = 'check';
+    chk.textContent = it.checked ? '✓' : '';
+    b.append(chk);
+    if (it.icon) {
+      const img = document.createElement('img');
+      img.className = 'app-icon';
+      img.src = it.icon;
+      img.alt = '';
+      b.append(img);
+    }
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = it.label;
+    b.append(txt);
     b.addEventListener('click', () => { closeMenu(); it.action?.(); });
     return b;
   }));
@@ -237,12 +257,54 @@ function toast(message) {
 
 // ---------- rendering ----------
 
+function iconForProfile(p) {
+  if (!p || p.id === 'common') return null;
+  const appName = p.app || p.name;
+  return state.appIcons.get(appName) ?? null;
+}
+
+async function ensureProfileIcons() {
+  let changed = false;
+  for (const p of profiles()) {
+    if (p.id === 'common') continue;
+    const appName = p.app || p.name;
+    if (!appName || state.appIcons.has(appName)) continue;
+    state.appIcons.set(appName, null);
+    try {
+      const icon = await backend.appIcon?.(appName);
+      if (icon) {
+        state.appIcons.set(appName, icon);
+        changed = true;
+      }
+    } catch {
+      /* ignore icon lookup error */
+    }
+  }
+  if (changed) updateProfileButton();
+}
+
+function updateProfileButton() {
+  const curProf = profile();
+  if (!curProf) return;
+  $('#profile-name').textContent = curProf.name;
+  const iconEl = $('#profile-icon');
+  if (!iconEl) return;
+  const icon = iconForProfile(curProf);
+  if (icon) {
+    iconEl.src = icon;
+    iconEl.hidden = false;
+  } else {
+    iconEl.removeAttribute('src');
+    iconEl.hidden = true;
+  }
+}
+
 function refresh() {
   if (!profiles().some(p => p.id === state.profile)) {
     state.profile = 'common';
   }
-  const curProf = profile();
-  if (curProf) $('#profile-name').textContent = curProf.name;
+  updateProfileButton();
+  ensureProfileIcons();
   state.index = buildIndex(instances(), state.layouts);
   state.connected = connectedInstances(instances(), state.layouts, state.ports);
   const current = shown();
@@ -726,10 +788,12 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
     },
   ));
   if (!shown) return wrap;
+  const curProf = profile();
   wrap.append(actionBody(shown, {
     allowHold, holdNote,
     toast,
     backend,
+    preferredApp: curProf && curProf.id !== 'common' ? (curProf.app || curProf.name) : null,
     recording: { get: () => state.recording, set: c => { state.recording = c; } },
     onChange: a => { state.drafts.delete(draftKey); onChange(a); },
     onDraft: a => { state.drafts.set(draftKey, a); renderInspector(); },
@@ -828,12 +892,16 @@ async function openAddAppProfileMenu(anchor) {
   } catch {
     running = [];
   }
+  for (const app of running) {
+    if (app.icon) state.appIcons.set(app.name, app.icon);
+  }
   const items = [];
   if (running.length) {
     for (const app of running) {
       const already = !!findProfileByAppName(app.name);
       items.push({
         label: already ? `${app.name} (登録済み)` : app.name,
+        icon: app.icon ?? state.appIcons.get(app.name) ?? null,
         checked: already,
         action: () => addOrSwitchAppProfile(app.name),
       });
@@ -858,11 +926,13 @@ async function openAddAppProfileMenu(anchor) {
   openMenu(anchor, items);
 }
 
-function openProfileMenu(anchor) {
+async function openProfileMenu(anchor) {
+  await ensureProfileIcons();
   const curProf = profile();
   const items = [
     ...profiles().map(p => ({
       label: p.name,
+      icon: iconForProfile(p),
       checked: p.id === state.profile,
       action: () => switchProfile(p.id),
     })),

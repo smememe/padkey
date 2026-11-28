@@ -443,6 +443,15 @@ async fn app_menus(pid: i32) -> Result<Vec<menus::MenuNode>, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Returns a 32x32 PNG data URL for an application's official icon.
+#[tauri::command]
+async fn app_icon(name: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || menus::app_icon(&name))
+        .await
+        .ok()
+        .flatten()
+}
+
 fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
     let export_item = MenuItem::with_id(handle, MENU_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
     let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
@@ -750,7 +759,8 @@ pub fn run() {
             export_profiles,
             import_profiles,
             running_apps,
-            app_menus
+            app_menus,
+            app_icon
         ])
         .build(tauri::generate_context!())
         .expect("error while building PadKey");

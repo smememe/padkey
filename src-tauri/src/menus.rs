@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub struct AppInfo {
     pub pid: i32,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,10 +57,40 @@ pub fn clean_menu_tree(nodes: Vec<MenuNode>, depth: usize, max_depth: usize) -> 
     out
 }
 
-/// Parses the output of `/usr/bin/lsappinfo metainfo` and `/usr/bin/lsappinfo list` into a
-/// front-to-back list of foreground applications, excluding `own_pid` and PadKey itself.
+/// Encodes bytes as standard RFC 4648 base64 without adding external crate dependencies.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<AppInfo> {
+pub fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Parses the output of `/usr/bin/lsappinfo metainfo` and `/usr/bin/lsappinfo list` into a
+/// front-to-back list of foreground applications (with optional bundle path), excluding `own_pid` and PadKey itself.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn parse_lsappinfo_with_paths(
+    metainfo: &str,
+    list_text: &str,
+    own_pid: i32,
+) -> Vec<(AppInfo, Option<String>)> {
     // 1. Extract front-to-back ASN order from `bringForwardOrder = "Name" ASN:0x0-0x...: ...`
     let mut order: Vec<String> = Vec::new();
     for line in metainfo.lines() {
@@ -76,12 +108,11 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
     }
 
     // 2. Parse each entry in `lsappinfo list`.
-    // Header line example: `11) "Finder" ASN:0x0-0x10010:`
-    // Detail line example: `pid = 660 type="Foreground" ...`
     struct Entry {
         asn: String,
         name: String,
         pid: Option<i32>,
+        bundle_path: Option<String>,
         is_foreground: bool,
     }
     let mut entries: Vec<Entry> = Vec::new();
@@ -97,6 +128,7 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
                 asn,
                 name,
                 pid: None,
+                bundle_path: None,
                 is_foreground: false,
             });
             continue;
@@ -104,6 +136,16 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
         if let Some(ref mut e) = current {
             if trimmed.contains("type=\"Foreground\"") {
                 e.is_foreground = true;
+            }
+            if e.bundle_path.is_none() {
+                if let Some(rest) = trimmed.strip_prefix("bundle path=\"") {
+                    if let Some(end) = rest.find('"') {
+                        let p = rest[..end].trim();
+                        if p.ends_with(".app") {
+                            e.bundle_path = Some(p.to_string());
+                        }
+                    }
+                }
             }
             if e.pid.is_none() {
                 if let Some(pid) = parse_pid_field(trimmed) {
@@ -116,7 +158,7 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
         entries.push(e);
     }
 
-    let mut foreground: Vec<(String, AppInfo)> = entries
+    let mut foreground: Vec<(String, AppInfo, Option<String>)> = entries
         .into_iter()
         .filter_map(|e| {
             let pid = e.pid?;
@@ -132,12 +174,14 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
                 AppInfo {
                     pid,
                     name: e.name.trim().to_string(),
+                    icon: None,
                 },
+                e.bundle_path,
             ))
         })
         .collect();
 
-    foreground.sort_by_key(|(asn, info)| {
+    foreground.sort_by_key(|(asn, info, _)| {
         let rank = order.iter().position(|a| a == asn).unwrap_or(usize::MAX);
         (rank, info.name.to_lowercase())
     });
@@ -145,13 +189,21 @@ pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<App
     let mut seen_pids = std::collections::HashSet::new();
     foreground
         .into_iter()
-        .filter_map(|(_, info)| {
+        .filter_map(|(_, info, bpath)| {
             if seen_pids.insert(info.pid) {
-                Some(info)
+                Some((info, bpath))
             } else {
                 None
             }
         })
+        .collect()
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<AppInfo> {
+    parse_lsappinfo_with_paths(metainfo, list_text, own_pid)
+        .into_iter()
+        .map(|(info, _)| info)
         .collect()
 }
 
@@ -311,7 +363,189 @@ mod imp {
         let meta_str = String::from_utf8_lossy(&metainfo.stdout);
         let list_str = String::from_utf8_lossy(&list_out.stdout);
         let own_pid = std::process::id() as i32;
-        Ok(parse_lsappinfo(&meta_str, &list_str, own_pid))
+        let parsed = parse_lsappinfo_with_paths(&meta_str, &list_str, own_pid);
+        let out = parsed
+            .into_iter()
+            .map(|(mut info, bpath)| {
+                info.icon = bpath
+                    .as_deref()
+                    .and_then(icon_for_bundle_path)
+                    .or_else(|| app_icon(&info.name));
+                info
+            })
+            .collect();
+        Ok(out)
+    }
+
+    fn icon_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Option<String>>> {
+        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+    }
+
+    fn resolve_icns_in_bundle(bundle: &std::path::Path) -> Option<std::path::PathBuf> {
+        let res_dir = bundle.join("Contents").join("Resources");
+        if !res_dir.is_dir() {
+            return None;
+        }
+        let plist = bundle.join("Contents").join("Info.plist");
+        if plist.is_file() {
+            for key in ["CFBundleIconFile", "CFBundleIconName"] {
+                if let Ok(out) = Command::new("/usr/libexec/PlistBuddy")
+                    .args(["-c", &format!("Print :{key}"), &plist.display().to_string()])
+                    .output()
+                {
+                    if out.status.success() {
+                        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                        if !raw.is_empty() {
+                            let fname = if raw.ends_with(".icns") { raw } else { format!("{raw}.icns") };
+                            let candidate = res_dir.join(&fname);
+                            if candidate.is_file() {
+                                return Some(candidate);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for fallback in ["AppIcon.icns", "icon.icns"] {
+            let p = res_dir.join(fallback);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        std::fs::read_dir(&res_dir).ok()?.flatten().find_map(|entry| {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("icns") {
+                Some(p)
+            } else {
+                None
+            }
+        })
+    }
+
+    fn convert_icns_to_data_url(icns_path: &std::path::Path) -> Option<String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = std::env::temp_dir().join(format!("padkey-icon-{}-{n}.png", std::process::id()));
+        let status = Command::new("/usr/bin/sips")
+            .args([
+                "-s",
+                "format",
+                "png",
+                "-z",
+                "32",
+                "32",
+                &icns_path.display().to_string(),
+                "--out",
+                &tmp.display().to_string(),
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .ok()?;
+        if !status.success() {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+        let bytes = std::fs::read(&tmp).ok();
+        let _ = std::fs::remove_file(&tmp);
+        let bytes = bytes?;
+        if bytes.is_empty() {
+            return None;
+        }
+        Some(format!("data:image/png;base64,{}", base64_encode(&bytes)))
+    }
+
+    fn icon_for_bundle_path(bundle_path: &str) -> Option<String> {
+        let key = format!("bundle:{bundle_path}");
+        if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
+            return cached;
+        }
+        let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
+        let url = icns.as_deref().and_then(convert_icns_to_data_url);
+        icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
+        url
+    }
+
+    fn find_bundle_for_name(app_name: &str) -> Option<std::path::PathBuf> {
+        let clean = app_name.trim();
+        if clean.is_empty() {
+            return None;
+        }
+        if clean.ends_with(".app") && std::path::Path::new(clean).is_dir() {
+            return Some(std::path::PathBuf::from(clean));
+        }
+        let target_file = format!("{}.app", clean.to_lowercase());
+        let roots = [
+            "/Applications",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            "/System/Library/CoreServices",
+        ];
+        // Direct match first (`/Applications/Safari.app`), then up to 2 subfolder levels
+        // (`/Applications/CLIP STUDIO 1.5/App/CLIP STUDIO PAINT.app`).
+        for root in roots {
+            let root_path = std::path::Path::new(root);
+            let direct = root_path.join(format!("{clean}.app"));
+            if direct.is_dir() {
+                return Some(direct);
+            }
+        }
+        fn search_dir(dir: &std::path::Path, target_lower: &str, depth: usize) -> Option<std::path::PathBuf> {
+            if depth == 0 {
+                return None;
+            }
+            for entry in std::fs::read_dir(dir).ok()?.flatten() {
+                let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                let fname = entry.file_name().to_string_lossy().to_lowercase();
+                if fname == target_lower {
+                    return Some(p);
+                }
+                if !fname.ends_with(".app") {
+                    if let Some(found) = search_dir(&p, target_lower, depth - 1) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+        for root in roots {
+            if let Some(found) = search_dir(std::path::Path::new(root), &target_file, 3) {
+                return Some(found);
+            }
+        }
+        // Also check running processes via lsappinfo list in case the app has a localized display name (e.g. "メモ" -> Notes.app).
+        if let Ok(list_out) = Command::new("/usr/bin/lsappinfo").arg("list").output() {
+            let list_str = String::from_utf8_lossy(&list_out.stdout);
+            for (info, bpath) in parse_lsappinfo_with_paths("", &list_str, -1) {
+                if info.name.eq_ignore_ascii_case(clean) {
+                    if let Some(bp) = bpath {
+                        return Some(std::path::PathBuf::from(bp));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Returns a 32x32 PNG data URL (`data:image/png;base64,...`) for an application name or bundle path.
+    pub fn app_icon(app_name: &str) -> Option<String> {
+        let key = format!("name:{}", app_name.trim().to_lowercase());
+        if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
+            return cached;
+        }
+        let bundle = find_bundle_for_name(app_name);
+        let url = bundle
+            .as_ref()
+            .and_then(|b| b.to_str())
+            .and_then(icon_for_bundle_path);
+        icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
+        url
     }
 
     /// Returns the display name of the current frontmost application (fast single call to `lsappinfo`).
@@ -457,11 +691,15 @@ mod imp {
                     continue;
                 }
                 if seen_names.insert(lower) {
-                    out.push(AppInfo { pid: pid as i32, name });
+                    out.push(AppInfo { pid: pid as i32, name, icon: None });
                 }
             }
         }
         Ok(out)
+    }
+
+    pub fn app_icon(_app_name: &str) -> Option<String> {
+        None
     }
 
     pub fn app_menus(_pid: i32) -> Result<Vec<MenuNode>, String> {
@@ -479,6 +717,10 @@ mod imp {
         None
     }
 
+    pub fn app_icon(_app_name: &str) -> Option<String> {
+        None
+    }
+
     pub fn running_apps() -> Result<Vec<AppInfo>, String> {
         Err(NOT_YET.into())
     }
@@ -488,7 +730,7 @@ mod imp {
     }
 }
 
-pub use imp::{app_menus, frontmost_app, running_apps};
+pub use imp::{app_icon, app_menus, frontmost_app, running_apps};
 
 #[cfg(test)]
 mod tests {
@@ -522,10 +764,11 @@ mod tests {
         assert_eq!(
             apps,
             vec![
-                AppInfo { pid: 1234, name: "メモ".into() },
-                AppInfo { pid: 660, name: "Finder".into() },
+                AppInfo { pid: 1234, name: "メモ".into(), icon: None },
+                AppInfo { pid: 660, name: "Finder".into(), icon: None },
             ]
         );
+        assert_eq!(base64_encode(b"PadKey"), "UGFkS2V5");
     }
 
     #[test]
