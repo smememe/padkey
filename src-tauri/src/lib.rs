@@ -19,13 +19,19 @@ use runtime::{Runtime, Shared};
 
 const MENU_EXPORT_CONFIG: &str = "export_config";
 const MENU_IMPORT_CONFIG: &str = "import_config";
+const TRAY_EXPORT_CONFIG: &str = "tray_export_config";
+const TRAY_IMPORT_CONFIG: &str = "tray_import_config";
 const TRAY_OPEN: &str = "tray_open";
 const TRAY_AUTOSTART: &str = "tray_autostart";
+#[cfg(target_os = "macos")]
+const TRAY_SHOW_IN_DOCK: &str = "tray_show_in_dock";
 const TRAY_QUIT: &str = "tray_quit";
 const IMPORT_CONFIRM_MESSAGE: &str =
     "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
 
 struct AutostartMenuItem(CheckMenuItem<tauri::Wry>);
+#[cfg(target_os = "macos")]
+struct ShowInDockMenuItem(CheckMenuItem<tauri::Wry>);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +183,7 @@ fn run_import_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<C
         return Ok(None);
     }
     let next = import_config_from_path(shared, &src)?;
+    apply_dock_policy(app, next.show_in_dock);
     let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next.clone() });
     Ok(Some(next))
 }
@@ -255,10 +262,56 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+    }
+}
+
+fn apply_dock_policy(app: &tauri::AppHandle, show_in_dock: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if show_in_dock {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+        if let Some(item) = app.try_state::<ShowInDockMenuItem>() {
+            let _ = item.0.set_checked(show_in_dock);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, show_in_dock);
+}
+
+#[cfg(target_os = "macos")]
+fn toggle_show_in_dock(app: &tauri::AppHandle) {
+    let Some(shared) = app.try_state::<Arc<Shared>>() else { return };
+    let current = {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        rt.config.show_in_dock
+    };
+    match shared.set_show_in_dock(!current) {
+        Ok(next) => {
+            apply_dock_policy(app, next.show_in_dock);
+            if next.show_in_dock {
+                if let Some(w) = app.get_webview_window("main") {
+                    if w.is_visible().unwrap_or(false) {
+                        show_main_window(app);
+                    }
+                }
+            }
+            let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next });
+        }
+        Err(e) => {
+            eprintln!("PadKey: {e}");
+            apply_dock_policy(app, current);
+            let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+        }
     }
 }
 
@@ -282,12 +335,14 @@ fn toggle_autostart(app: &tauri::AppHandle) {
     }
 }
 
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()> {
     use tauri_plugin_autostart::ManagerExt;
     let handle = app.handle();
     let initial_autostart = app.autolaunch().is_enabled().unwrap_or(false);
 
     let open_item = MenuItem::with_id(handle, TRAY_OPEN, "PadKey を開く", true, None::<&str>)?;
+    let export_item = MenuItem::with_id(handle, TRAY_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
+    let import_item = MenuItem::with_id(handle, TRAY_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
     let autostart_item = CheckMenuItem::with_id(
         handle,
         TRAY_AUTOSTART,
@@ -299,15 +354,49 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "終了", true, None::<&str>)?;
     app.manage(AutostartMenuItem(autostart_item.clone()));
 
-    let tray_menu = Menu::with_items(
-        handle,
-        &[
-            &open_item,
-            &autostart_item,
-            &PredefinedMenuItem::separator(handle)?,
-            &quit_item,
-        ],
-    )?;
+    #[cfg(target_os = "macos")]
+    let tray_menu = {
+        let dock_item = CheckMenuItem::with_id(
+            handle,
+            TRAY_SHOW_IN_DOCK,
+            "Dock にも表示する",
+            true,
+            initial_show_in_dock,
+            None::<&str>,
+        )?;
+        app.manage(ShowInDockMenuItem(dock_item.clone()));
+        Menu::with_items(
+            handle,
+            &[
+                &open_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &export_item,
+                &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &autostart_item,
+                &dock_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &quit_item,
+            ],
+        )?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let tray_menu = {
+        let _ = initial_show_in_dock;
+        Menu::with_items(
+            handle,
+            &[
+                &open_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &export_item,
+                &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &autostart_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &quit_item,
+            ],
+        )?
+    };
 
     let mut builder = TrayIconBuilder::new()
         .menu(&tray_menu)
@@ -349,6 +438,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             toggle_autostart(app);
             return;
         }
+        #[cfg(target_os = "macos")]
+        TRAY_SHOW_IN_DOCK => {
+            toggle_show_in_dock(app);
+            return;
+        }
         TRAY_QUIT => {
             if let Some(shared) = app.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
@@ -356,11 +450,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             app.exit(0);
             return;
         }
-        MENU_EXPORT_CONFIG | MENU_IMPORT_CONFIG => {}
+        MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG => {}
         _ => return,
     }
     let app = app.clone();
-    let is_export = id == MENU_EXPORT_CONFIG;
+    let is_export = id == MENU_EXPORT_CONFIG || id == TRAY_EXPORT_CONFIG;
     tauri::async_runtime::spawn_blocking(move || {
         let shared = app.state::<Arc<Shared>>().inner().clone();
         if is_export {
@@ -449,11 +543,13 @@ pub fn run() {
             if let Some(p) = &problem {
                 eprintln!("PadKey: {p}");
             }
+            let initial_show_in_dock = rt.config.show_in_dock;
             let shared = Shared::new(app.handle().clone(), rt);
             app.manage(shared.clone());
             app.manage(LoadProblem(problem));
 
-            setup_tray(app)?;
+            setup_tray(app, initial_show_in_dock)?;
+            apply_dock_policy(app.handle(), initial_show_in_dock);
             modtap::start();
 
             let midi_state = Arc::new(midi::MidiState::default());

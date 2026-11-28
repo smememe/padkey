@@ -211,6 +211,14 @@ impl Shared {
         Ok(out)
     }
 
+    pub fn set_show_in_dock(&self, on: bool) -> Result<Config, String> {
+        let mut rt = self.lock();
+        let mut next = rt.config.clone();
+        next.show_in_dock = on;
+        rt.commit(next)?;
+        Ok(rt.config.clone())
+    }
+
     /// Releases any keys currently held down by hold actions (called before the app exits).
     pub fn release_all_keys(&self) {
         let released = self.lock().release_all_keys();

@@ -187,6 +187,8 @@ pub struct Config {
     pub version: u32,
     #[serde(default = "default_long_press_ms")]
     pub long_press_ms: u32,
+    #[serde(default)]
+    pub show_in_dock: bool,
     pub devices: Vec<Instance>,
     pub profiles: Vec<Profile>,
 }
@@ -201,6 +203,7 @@ impl Default for Config {
             format: FORMAT.into(),
             version: VERSION,
             long_press_ms: LONG_PRESS_DEFAULT_MS,
+            show_in_dock: false,
             devices: vec![
                 Instance { id: "fm1".into(), layout: "fm1".into(), name: "FM-1".into(), shift: 0, channel: None },
                 Instance {
@@ -310,9 +313,23 @@ mod tests {
     #[test]
     fn default_is_valid_and_round_trips() {
         let c = Config::default();
+        assert!(!c.show_in_dock);
         c.validate().unwrap();
         let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
+
+        // Older config files without `showInDock` deserialize with `show_in_dock: false`.
+        let mut raw = serde_json::to_value(&c).unwrap();
+        raw.as_object_mut().unwrap().remove("showInDock");
+        let from_old: Config = serde_json::from_value(raw).unwrap();
+        assert!(!from_old.show_in_dock);
+        assert_eq!(from_old, c);
+
+        // `showInDock: true` round-trips cleanly.
+        let mut with_dock = Config::default();
+        with_dock.show_in_dock = true;
+        let back_dock: Config = serde_json::from_str(&serde_json::to_string(&with_dock).unwrap()).unwrap();
+        assert!(back_dock.show_in_dock);
     }
 
     #[test]
