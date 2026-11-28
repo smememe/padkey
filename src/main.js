@@ -362,7 +362,7 @@ function renderStage() {
   if (swapBtn) {
     swapBtn.hidden = !inst;
     swapBtn.setAttribute('aria-pressed', String(state.swapMode));
-    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : 'アクション配置を入れ替え';
+    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : 'アクション設定を入れ替え';
   }
   board.classList.toggle('swap-mode', state.swapMode);
   if (!inst) return;
@@ -1256,7 +1256,7 @@ function renderBanner() {
   const b = $('#banner');
   if (state.swapMode) {
     b.hidden = false;
-    b.querySelector('.msg').textContent = '配置の入れ替え中：図のボタンをドラッグして別のボタンに重ねると、割り当てが入れ替わります。';
+    b.querySelector('.msg').textContent = 'アクション設定の入れ替え中：図のボタンをドラッグして別のボタンに重ねると、アクション設定が入れ替わります。';
     b.querySelector('.act').hidden = true;
     b.querySelector('.cancel').textContent = '完了';
     return;
