@@ -485,9 +485,13 @@ function renderList() {
   }
   const elements = [];
   let lastSectionId = null;
+  let lastItemLi = null;
+  let lastControlId = null;
   for (const r of rows) {
     if (r.section.id !== lastSectionId) {
       lastSectionId = r.section.id;
+      lastItemLi = null;
+      lastControlId = null;
       const header = document.createElement('li');
       header.className = 'al-group';
       header.style.setProperty('--g', r.section.color);
@@ -500,12 +504,9 @@ function renderList() {
       header.append(iconWrap, labelSpan);
       elements.push(header);
     }
-    const li = document.createElement('li');
-    li.className = 'al-item';
-    li.dataset.control = r.control.id;
-    if (r.long) li.classList.add('long');
-    if (r.inherited) li.classList.add('inherited');
-    li.style.setProperty('--g', r.section.color);
+
+    const row = document.createElement('div');
+    row.className = 'al-row' + (r.long ? ' long' : '');
 
     const shapeWrap = document.createElement('span');
     shapeWrap.className = 'al-shape-wrap';
@@ -525,10 +526,26 @@ function renderList() {
       what.append(sum);
     }
     const baseTitle = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
-    li.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
-    li.append(shapeWrap, name, what);
+    row.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
+    row.append(shapeWrap, name, what);
+
+    // If this is the long-press row of the immediately preceding tap row, place it inside the same bordered box.
+    if (r.long && lastItemLi && lastControlId === r.control.id) {
+      lastItemLi.classList.add('has-long');
+      lastItemLi.append(row);
+      continue;
+    }
+
+    const li = document.createElement('li');
+    li.className = 'al-item';
+    li.dataset.control = r.control.id;
+    if (r.inherited) li.classList.add('inherited');
+    li.style.setProperty('--g', r.section.color);
+    li.append(row);
     li.addEventListener('click', () => { if (state.selectedControl !== r.control.id) selectControl(r.control.id); });
     elements.push(li);
+    lastItemLi = li;
+    lastControlId = r.control.id;
   }
   ul.replaceChildren(...elements);
   markSelected();
