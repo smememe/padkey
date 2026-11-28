@@ -24,6 +24,7 @@ const TRAY_EXPORT_CONFIG: &str = "tray_export_config";
 const TRAY_IMPORT_CONFIG: &str = "tray_import_config";
 const MENU_EXPORT_PROFILES: &str = "export_profiles";
 const MENU_IMPORT_PROFILES: &str = "import_profiles";
+const MENU_TOGGLE_LOG: &str = "toggle_log";
 const TRAY_OPEN: &str = "tray_open";
 const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
@@ -464,6 +465,7 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
     let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
     let export_prof_item = MenuItem::with_id(handle, MENU_EXPORT_PROFILES, "すべてのプロファイルを書き出す…", true, None::<&str>)?;
     let import_prof_item = MenuItem::with_id(handle, MENU_IMPORT_PROFILES, "プロファイルを読み込む…", true, None::<&str>)?;
+    let toggle_log_item = MenuItem::with_id(handle, MENU_TOGGLE_LOG, "受信ログを表示 / 隠す", true, Some("CmdOrCtrl+L"))?;
 
     let menu = Menu::default(handle)?;
     // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
@@ -473,6 +475,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
             let text = sub.text().unwrap_or_default();
             if text == "File" || text == "ファイル" {
                 let _ = sub.set_text("ファイル");
+                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                sub.insert(&toggle_log_item, 0)?;
                 sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
                 sub.insert(&import_prof_item, 0)?;
                 sub.insert(&export_prof_item, 0)?;
@@ -497,6 +501,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                 &export_prof_item,
                 &import_prof_item,
                 &PredefinedMenuItem::separator(handle)?,
+                &toggle_log_item,
+                &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::close_window(handle, None)?,
             ],
         )?;
@@ -511,6 +517,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                 &PredefinedMenuItem::separator(handle)?,
                 &export_prof_item,
                 &import_prof_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &toggle_log_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::quit(handle, None)?,
             ],
@@ -708,6 +716,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 shared.release_all_keys();
             }
             app.exit(0);
+            return;
+        }
+        MENU_TOGGLE_LOG => {
+            show_main_window(app);
+            let _ = app.emit("toggle-log", ());
             return;
         }
         MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG | MENU_EXPORT_PROFILES

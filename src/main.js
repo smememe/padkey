@@ -1199,6 +1199,14 @@ async function main() {
   ]));
   $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
+  const toggleLogbox = () => {
+    const lb = $('#logbox');
+    if (!lb) return;
+    lb.hidden = !lb.hidden;
+    if (!lb.hidden) lb.open = true;
+    prefs.set('showLog', !lb.hidden);
+  };
+
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording) {
       closeMenu();
@@ -1207,12 +1215,7 @@ async function main() {
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !state.recording) {
       e.preventDefault();
-      const lb = $('#logbox');
-      if (lb) {
-        lb.hidden = !lb.hidden;
-        if (!lb.hidden) lb.open = true;
-        prefs.set('showLog', !lb.hidden);
-      }
+      toggleLogbox();
     }
   });
 
@@ -1245,6 +1248,7 @@ async function main() {
     if (e.payload?.log) log(e.payload.log, 'info');
     if (e.payload?.error) toast(String(e.payload.error));
   });
+  await tauri.event.listen('toggle-log', () => toggleLogbox());
   log(`設定ファイル: ${state.configPath}`, 'info');
 }
 
