@@ -194,8 +194,8 @@ body.list-resizing .appbar-lead { transition: none; }
 .inspector { display: grid; grid-template-rows: auto 1fr auto; padding: 0; overflow: hidden; }
 .insp { overflow: auto; min-height: 0; padding: 12px; }
 .insp-head { display: flex; align-items: center; gap: 10px; margin: 0 -12px 12px; padding: 10px 14px; background: #383542; border-bottom: 1px solid rgba(0, 0, 0, .45); border-left: 3px solid var(--g, var(--md-primary)); font-size: 18px; line-height: 24px; user-select: none; }
-.insp-kind { font-size: 13px; line-height: 18px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, .3); color: var(--g, var(--md-primary)); }
-.insp-kind::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.insp-kind { font-size: 13px; line-height: 18px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 6px; border-radius: 6px; background: rgba(0, 0, 0, .3); color: var(--g, var(--md-primary)); }
+.insp-shape { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; }
 .insp-head.knob { --g: var(--g-knob); } .insp-head.button, .insp-head.pad { --g: var(--g-button); } .insp-head.key { --g: var(--g-key); }
 .insp-name { font-size: 18px; line-height: 24px; font-weight: 600; }
 .insp-row { display: grid; grid-template-columns: 72px 1fr; grid-template-rows: auto auto; column-gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--md-surface-container-high); }

@@ -405,8 +405,11 @@ function sectionMiniSvg(sectionId) {
  * geometry (round knob with rotation arrow, wide rectangle for OCT-/+, square for the 12 buttons,
  * vertical capsule for piano keys, large square for pads).
  */
-function controlShapeSvg(c, suffix, isLong) {
+function controlShapeSvg(c, suffix = '', isLong = false) {
   if (c.kind === 'knob') {
+    if (!suffix) {
+      return '<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true"><circle cx="12" cy="10" r="6" fill="rgba(208,188,255,.16)" stroke="currentColor" stroke-width="1.6"/><line x1="12" y1="10" x2="12" y2="5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    }
     const isCw = suffix === ':cw';
     // Circle knob + pointer + directional arc arrow
     const arc = isCw
@@ -642,8 +645,9 @@ function renderInspector() {
   }
   const head = document.createElement('div');
   head.className = 'insp-head ' + c.kind;
-  head.innerHTML = '<span class="insp-kind"></span><span class="insp-name"></span>';
-  head.querySelector('.insp-kind').textContent = KIND_NAMES[c.kind] ?? c.kind;
+  head.innerHTML = '<span class="insp-kind"><span class="insp-shape"></span><span class="insp-kind-text"></span></span><span class="insp-name"></span>';
+  head.querySelector('.insp-shape').innerHTML = controlShapeSvg(c, '', false);
+  head.querySelector('.insp-kind-text').textContent = KIND_NAMES[c.kind] ?? c.kind;
   head.querySelector('.insp-name').textContent = c.label;
   box.append(head);
 
