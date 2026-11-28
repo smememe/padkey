@@ -740,11 +740,11 @@ function slotEditor(key, n, isKnob) {
   return card;
 }
 
-/** A "タイトル" text field; `onSave` gets the trimmed text, or undefined when emptied. */
+/** A "表示名" text field; `onSave` gets the trimmed text, or undefined when emptied. */
 function titleField(value, onSave) {
   const name = document.createElement('label');
   name.className = 'field';
-  name.innerHTML = '<span class="field-label">タイトル</span><input type="text" maxlength="40">';
+  name.innerHTML = '<span class="field-label">表示名</span><input type="text" maxlength="40">';
   const input = name.querySelector('input');
   input.value = value ?? '';
   input.addEventListener('change', () => onSave(input.value.trim() || undefined));

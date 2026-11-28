@@ -405,7 +405,7 @@ fn app_matches(profile_target: &str, normalized_front: &str) -> bool {
 pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
     for l in [&b.label, &b.long_label].into_iter().flatten() {
         if l.chars().count() > LABEL_MAX {
-            return Err(format!("{key}: タイトルは {LABEL_MAX} 文字までです"));
+            return Err(format!("{key}: 表示名は {LABEL_MAX} 文字までです"));
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
