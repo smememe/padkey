@@ -95,6 +95,11 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
+#[tauri::command]
+fn set_long_press_ms(shared: State<'_, Arc<Shared>>, ms: u32) -> Result<Config, String> {
+    shared.set_long_press_ms(ms)
+}
+
 /// Lets the user choose an application from the Applications / Program Files folder for an app-specific profile.
 #[tauri::command]
 async fn pick_app(app: tauri::AppHandle) -> Option<String> {
@@ -864,6 +869,7 @@ pub fn run() {
             set_binding,
             set_profiles,
             set_devices,
+            set_long_press_ms,
             accessibility,
             mouse_position,
             try_action,

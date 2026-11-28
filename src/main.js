@@ -19,6 +19,7 @@ const backend = tauri ? {
   setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
   setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
+  setLongPressMs: ms => tauri.core.invoke('set_long_press_ms', { ms }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
@@ -80,6 +81,7 @@ const backend = tauri ? {
     },
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
+    setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => (demo ? [{ id: 'fm1', name: 'FM-1' }] : []),
     mousePosition: async () => [640, 400],
@@ -1222,19 +1224,111 @@ async function main() {
   ]));
   $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
+  const setLogboxVisible = visible => {
+    const lb = $('#logbox');
+    if (lb) {
+      lb.hidden = !visible;
+      if (visible) lb.open = true;
+    }
+    const cb = $('#settings-show-log');
+    if (cb) cb.checked = visible;
+    prefs.set('showLog', visible);
+  };
+
   const toggleLogbox = () => {
     const lb = $('#logbox');
     if (!lb) return;
-    lb.hidden = !lb.hidden;
-    if (!lb.hidden) lb.open = true;
-    prefs.set('showLog', !lb.hidden);
+    setLogboxVisible(lb.hidden);
   };
+
+  const formatLongPressLabel = ms => `${(ms / 1000).toFixed(2)} 秒 (${ms} ms)`;
+
+  const syncSettingsModal = () => {
+    const ms = state.config?.longPressMs ?? 300;
+    const range = $('#long-press-range');
+    const val = $('#long-press-val');
+    if (range) range.value = String(Math.min(1000, Math.max(150, ms)));
+    if (val) val.textContent = formatLongPressLabel(ms);
+    const cb = $('#settings-show-log');
+    const lb = $('#logbox');
+    if (cb && lb) cb.checked = !lb.hidden;
+  };
+
+  const showSettingsModal = show => {
+    const modal = $('#settings-modal');
+    if (!modal) return;
+    if (show) {
+      closeMenu();
+      syncSettingsModal();
+    }
+    modal.hidden = !show;
+  };
+
+  $('#settings-btn')?.addEventListener('click', () => showSettingsModal(true));
+  $('#settings-close')?.addEventListener('click', () => showSettingsModal(false));
+  $('#settings-done')?.addEventListener('click', () => showSettingsModal(false));
+  $('#settings-modal')?.addEventListener('click', e => {
+    if (e.target.id === 'settings-modal') showSettingsModal(false);
+  });
+
+  const saveLongPressMs = async ms => {
+    const clamped = Math.min(2000, Math.max(150, Math.round(ms)));
+    const range = $('#long-press-range');
+    const val = $('#long-press-val');
+    if (range) range.value = String(Math.min(1000, clamped));
+    if (val) val.textContent = formatLongPressLabel(clamped);
+    try {
+      state.config = await backend.setLongPressMs(clamped);
+      log(`長押しの判定時間を ${formatLongPressLabel(clamped)} に変更しました`, 'info');
+    } catch (e) {
+      toast(String(e));
+      syncSettingsModal();
+    }
+  };
+
+  $('#long-press-range')?.addEventListener('input', e => {
+    const ms = Number(e.target.value) || 300;
+    const val = $('#long-press-val');
+    if (val) val.textContent = formatLongPressLabel(ms);
+  });
+  $('#long-press-range')?.addEventListener('change', e => {
+    saveLongPressMs(Number(e.target.value) || 300);
+  });
+  $('#long-press-reset')?.addEventListener('click', () => saveLongPressMs(300));
+  $('#settings-show-log')?.addEventListener('change', e => setLogboxVisible(e.target.checked));
+  $('#settings-export')?.addEventListener('click', async () => {
+    try {
+      const path = await backend.exportConfig?.();
+      if (path) log(`設定を書き出しました (${path})`, 'info');
+    } catch (e) {
+      toast(String(e));
+    }
+  });
+  $('#settings-import')?.addEventListener('click', async () => {
+    try {
+      const next = await backend.importConfig?.();
+      if (next) {
+        state.config = next;
+        syncSettingsModal();
+        refresh();
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+  });
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording) {
       closeMenu();
+      const sModal = $('#settings-modal');
+      if (sModal && !sModal.hidden) { showSettingsModal(false); return; }
       const modal = $('#perm-modal');
       if (modal && !modal.hidden) dismissPermissionModal();
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === ',' && !state.recording) {
+      e.preventDefault();
+      const sModal = $('#settings-modal');
+      showSettingsModal(sModal ? sModal.hidden : true);
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !state.recording) {
       e.preventDefault();
@@ -1243,11 +1337,7 @@ async function main() {
   });
 
   const showLog = new URLSearchParams(location.search).has('log') || !!prefs.get('showLog', false);
-  const lb = $('#logbox');
-  if (lb) {
-    lb.hidden = !showLog;
-    if (showLog) lb.open = true;
-  }
+  setLogboxVisible(showLog);
 
   setupList();
   state.ports = await backend.ports();

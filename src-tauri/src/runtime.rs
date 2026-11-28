@@ -310,6 +310,15 @@ impl Shared {
         Ok(rt.config.clone())
     }
 
+    pub fn set_long_press_ms(&self, ms: u32) -> Result<Config, String> {
+        let mut rt = self.lock();
+        let mut next = rt.config.clone();
+        next.long_press_ms = ms;
+        next.validate()?;
+        rt.commit(next)?;
+        Ok(rt.config.clone())
+    }
+
     /// Releases any keys currently held down by hold actions (called before the app exits).
     pub fn release_all_keys(&self) {
         let released = self.lock().release_all_keys();
