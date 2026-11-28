@@ -199,7 +199,7 @@ pub fn parse_lsappinfo_with_paths(
         .collect()
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(test)]
 pub fn parse_lsappinfo(metainfo: &str, list_text: &str, own_pid: i32) -> Vec<AppInfo> {
     parse_lsappinfo_with_paths(metainfo, list_text, own_pid)
         .into_iter()
