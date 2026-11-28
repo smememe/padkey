@@ -122,7 +122,7 @@ body.list-resizing .appbar-lead { transition: none; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 40px; margin-left: -12px; padding: 0; border: 1px solid var(--md-outline); border-radius: 20px; background: transparent; color: var(--md-on-surface); }
 .icon-btn svg, .dropdown svg { fill: currentColor; display: block; }
 .icon-btn:hover { background: rgba(230, 224, 233, .08); }
-.icon-btn.list-toggle { margin-left: 0; width: 52px; height: 100%; border: 1px solid var(--md-outline); border-radius: 0; background: var(--md-surface-container-high); color: var(--md-on-surface); }
+.icon-btn.list-toggle { margin-left: 0; width: 52px; height: 100%; border: 1px solid var(--md-outline); border-radius: 6px; background: var(--md-surface-container-high); color: var(--md-on-surface); }
 .icon-btn.list-toggle:hover { background: var(--md-surface-container-highest); border-color: var(--md-on-surface-variant); color: #ffffff; }
 .icon-btn.list-toggle .sb-fill { opacity: 0; transition: opacity .12s; }
 .icon-btn.list-toggle[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); border-color: var(--md-primary); }
