@@ -188,6 +188,8 @@ const state = {
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
   openLong: new Set(), // binding keys whose long-press section the user opened
   appIcons: new Map(), // appName -> icon data URL (`data:image/png;base64,...`)
+  swapMode: false, // true while drag-to-swap mode is active on the device board
+  clipboard: null, // { isKnob: boolean, data: object } copied from a control via right-click
 };
 
 const $ = sel => document.querySelector(sel);
@@ -356,6 +358,13 @@ function renderStage() {
   const inst = shown();
   const board = $('#board');
   board.replaceChildren();
+  const swapBtn = $('#swap-mode-btn');
+  if (swapBtn) {
+    swapBtn.hidden = !inst;
+    swapBtn.setAttribute('aria-pressed', String(state.swapMode));
+    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : '配置を入れ替え';
+  }
+  board.classList.toggle('swap-mode', state.swapMode);
   if (!inst) return;
   const layout = state.layouts[inst.layout];
   const on = state.connected.has(inst.id);
@@ -363,11 +372,176 @@ function renderStage() {
   board.classList.toggle('disconnected', !on);
   const svg = renderLayout(layout, key => displayText(`${inst.id}/${key}`));
   svg.addEventListener('click', e => {
+    if (state.swapMode) return;
     const g = e.target.closest('.control');
     if (g && !g.classList.contains('inactive')) selectControl(g.dataset.control);
   });
+  svg.addEventListener('contextmenu', e => {
+    const g = e.target.closest('.control');
+    if (!g || g.classList.contains('inactive')) return;
+    e.preventDefault();
+    const ctrl = layout.controls.find(c => c.id === g.dataset.control);
+    if (ctrl) openControlContextMenu(e.clientX, e.clientY, inst, ctrl);
+  });
+  if (state.swapMode) {
+    setupSwapDrag(svg, inst, layout);
+  }
   board.append(svg);
   markSelected();
+}
+
+/** Drag-and-drop swap on the SVG board while swapMode is active. */
+function setupSwapDrag(svg, inst, layout) {
+  let dragFrom = null;
+  let dragFromEl = null;
+  let hoverTarget = null;
+  let hoverTargetEl = null;
+
+  const clearDrag = () => {
+    dragFromEl?.classList.remove('drag-source');
+    hoverTargetEl?.classList.remove('drag-target');
+    dragFrom = null;
+    dragFromEl = null;
+    hoverTarget = null;
+    hoverTargetEl = null;
+  };
+
+  svg.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const g = e.target.closest('.control');
+    if (!g || g.classList.contains('inactive')) return;
+    const c = layout.controls.find(x => x.id === g.dataset.control);
+    if (!c) return;
+    e.preventDefault();
+    dragFrom = c;
+    dragFromEl = g;
+    g.classList.add('drag-source');
+    try { svg.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+
+  svg.addEventListener('pointermove', e => {
+    if (!dragFrom) return;
+    const hitEl = document.elementFromPoint(e.clientX, e.clientY)?.closest('.control');
+    const hitCtrl = hitEl && !hitEl.classList.contains('inactive')
+      ? layout.controls.find(x => x.id === hitEl.dataset.control)
+      : null;
+    const compatible = hitCtrl && hitCtrl.id !== dragFrom.id && (hitCtrl.kind === 'knob') === (dragFrom.kind === 'knob');
+    if (hoverTargetEl && hoverTargetEl !== hitEl) {
+      hoverTargetEl.classList.remove('drag-target');
+      hoverTargetEl = null;
+      hoverTarget = null;
+    }
+    if (compatible) {
+      hoverTarget = hitCtrl;
+      hoverTargetEl = hitEl;
+      hitEl.classList.add('drag-target');
+    }
+  });
+
+  const finish = async () => {
+    if (!dragFrom) return;
+    const from = dragFrom;
+    const to = hoverTarget;
+    clearDrag();
+    if (to) await swapControls(inst, from, to);
+  };
+
+  svg.addEventListener('pointerup', finish);
+  svg.addEventListener('pointercancel', clearDrag);
+}
+
+/** Swaps all bindings (tap + long press, or cw + ccw for knobs) between two compatible controls. */
+async function swapControls(inst, a, b) {
+  stopRecording();
+  const isKnob = a.kind === 'knob';
+  const suffixes = isKnob ? [':cw', ':ccw'] : [''];
+  try {
+    for (const s of suffixes) {
+      const kA = `${inst.id}/${a.id}${s}`;
+      const kB = `${inst.id}/${b.id}${s}`;
+      const valA = ownBindingOf(kA);
+      const valB = ownBindingOf(kB);
+      if (!valA && !valB) continue;
+      state.config = await backend.setBinding(kA, valB ?? null, state.profile);
+      state.config = await backend.setBinding(kB, valA ?? null, state.profile);
+      for (const k of [kA, kB]) for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
+    }
+    log(`${a.label} と ${b.label} の割り当てを入れ替えました`, 'info');
+  } catch (e) {
+    toast(`入れ替えられませんでした: ${e}`);
+  }
+  refresh();
+}
+
+/** Right-click context menu on a control: Copy / Paste / Clear. */
+function openControlContextMenu(x, y, inst, ctrl) {
+  const isKnob = ctrl.kind === 'knob';
+  const suffixes = isKnob ? [':cw', ':ccw'] : [''];
+  const keys = suffixes.map(s => `${inst.id}/${ctrl.id}${s}`);
+  const hasOwn = keys.some(k => !!ownBindingOf(k));
+  const hasEffective = keys.some(k => !!bindingOf(k));
+  const canPaste = !!state.clipboard && state.clipboard.isKnob === isKnob;
+
+  const items = [
+    {
+      label: 'コピー',
+      disabled: !hasEffective,
+      action: () => {
+        const data = {};
+        for (const s of suffixes) {
+          const b = bindingOf(`${inst.id}/${ctrl.id}${s}`);
+          if (b) data[s] = structuredClone(b);
+        }
+        state.clipboard = { isKnob, data };
+        log(`${ctrl.label} の割り当てをコピーしました`, 'info');
+      },
+    },
+    {
+      label: '貼り付け',
+      disabled: !canPaste,
+      action: async () => {
+        if (!state.clipboard) return;
+        stopRecording();
+        try {
+          for (const s of suffixes) {
+            const k = `${inst.id}/${ctrl.id}${s}`;
+            state.config = await backend.setBinding(k, state.clipboard.data[s] ?? null, state.profile);
+            for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
+          }
+          log(`${ctrl.label} に割り当てを貼り付けました`, 'info');
+          refresh();
+        } catch (e) {
+          toast(`貼り付けられませんでした: ${e}`);
+        }
+      },
+    },
+    { divider: true },
+    {
+      label: '割り当てを消す',
+      disabled: !hasOwn,
+      action: async () => {
+        stopRecording();
+        try {
+          for (const k of keys) {
+            state.config = await backend.setBinding(k, null, state.profile);
+            for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
+          }
+          log(`${ctrl.label} の割り当てを消しました`, 'info');
+          refresh();
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+  ];
+  const menu = $('#menu');
+  menu.hidden = true;
+  const dummyAnchor = { id: `ctx-${ctrl.id}`, getBoundingClientRect: () => ({ left: x, bottom: y - 4 }) };
+  openMenu(dummyAnchor, items);
+  // Keep menu inside viewport
+  const mr = menu.getBoundingClientRect();
+  if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
+  if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - mr.height - 8)}px`;
 }
 
 // ---------- list of assignments (left column, opens and closes) ----------
@@ -1080,6 +1254,14 @@ function waitForTrust() {
 
 function renderBanner() {
   const b = $('#banner');
+  if (state.swapMode) {
+    b.hidden = false;
+    b.querySelector('.msg').textContent = '配置の入れ替え中：図のボタンをドラッグして別のボタンに重ねると、割り当てが入れ替わります。';
+    b.querySelector('.act').hidden = true;
+    b.querySelector('.cancel').textContent = '完了';
+    return;
+  }
+  b.querySelector('.cancel').textContent = 'やめる';
   if (state.learning) {
     const layout = state.layouts[state.learning];
     b.hidden = false;
@@ -1226,10 +1408,82 @@ async function main() {
     renderBanner();
   });
   $('#banner .cancel').addEventListener('click', () => {
+    state.swapMode = false;
     state.learning = null;
     state.unmatched = null;
+    renderStage();
     renderBanner();
   });
+  $('#swap-mode-btn')?.addEventListener('click', () => {
+    stopRecording();
+    state.swapMode = !state.swapMode;
+    renderStage();
+    renderBanner();
+  });
+
+  // Device "..." menu (rename / delete currently shown device)
+  let renamingDeviceId = null;
+  const showRenameModal = (inst) => {
+    const modal = $('#rename-modal');
+    const input = $('#rename-input');
+    if (!modal || !input) return;
+    if (!inst) {
+      renamingDeviceId = null;
+      modal.hidden = true;
+      return;
+    }
+    renamingDeviceId = inst.id;
+    input.value = inst.name;
+    modal.hidden = false;
+    input.focus();
+    input.select();
+  };
+  const submitRename = async () => {
+    if (!renamingDeviceId) return;
+    const input = $('#rename-input');
+    const nextName = input?.value.trim();
+    if (!nextName) return;
+    const nextList = instances().map(i => (i.id === renamingDeviceId ? { ...i, name: nextName } : i));
+    try {
+      state.config = await backend.setDevices(nextList);
+      log(`機器の名前を「${nextName}」に変更しました`, 'info');
+      showRenameModal(null);
+      refresh();
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+  $('#rename-cancel')?.addEventListener('click', () => showRenameModal(null));
+  $('#rename-ok')?.addEventListener('click', submitRename);
+  $('#rename-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') submitRename(); });
+  $('#rename-modal')?.addEventListener('click', e => { if (e.target.id === 'rename-modal') showRenameModal(null); });
+
+  $('#device-more')?.addEventListener('click', e => {
+    const inst = shown();
+    if (!inst) return;
+    const canDelete = instances().length > 1;
+    openMenu(e.currentTarget, [
+      { label: `「${inst.name}」の名前を変更…`, action: () => showRenameModal(inst) },
+      { divider: true },
+      {
+        label: `「${inst.name}」を削除`,
+        disabled: !canDelete,
+        action: async () => {
+          const nextList = instances().filter(i => i.id !== inst.id);
+          try {
+            state.config = await backend.setDevices(nextList);
+            state.selectedControl = null;
+            state.userPicked = false;
+            log(`機器「${inst.name}」を削除しました`, 'info');
+            refresh();
+          } catch (err) {
+            toast(String(err));
+          }
+        },
+      },
+    ]);
+  });
+
   $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
     { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
   ]));
@@ -1389,10 +1643,17 @@ async function main() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording) {
       closeMenu();
+      const rModal = $('#rename-modal');
+      if (rModal && !rModal.hidden) { showRenameModal(null); return; }
       const sModal = $('#settings-modal');
       if (sModal && !sModal.hidden) { showSettingsModal(false); return; }
       const modal = $('#perm-modal');
-      if (modal && !modal.hidden) dismissPermissionModal();
+      if (modal && !modal.hidden) { dismissPermissionModal(); return; }
+      if (state.swapMode) {
+        state.swapMode = false;
+        renderStage();
+        renderBanner();
+      }
     }
     if ((e.metaKey || e.ctrlKey) && e.key === ',' && !state.recording) {
       e.preventDefault();
