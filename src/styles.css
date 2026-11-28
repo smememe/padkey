@@ -27,7 +27,8 @@
   /* Device body, and the colour of the selected control (a deeper purple than the group colours). */
   --body: #3b3842;
   --select: #9b30ff;
-  --selected: #ffffff; /* the control being edited: a white glow (owner 11-28) */
+  --selected: #f4f9ff; /* Stream Deck-like crisp cyber-white highlight for the selected control (U07) */
+  --selected-glow: #bae6fd;
   --hit: var(--md-primary);
   --hit-fill: rgba(208, 188, 255, .28);
   color-scheme: dark;
@@ -165,10 +166,12 @@ button { font: inherit; cursor: pointer; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
 .control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--select) 60%, transparent); }
-.control.selected .face { stroke: var(--selected); stroke-width: 2.5; }
+.control.selected .face { stroke: var(--selected); stroke-width: 2.8; fill: color-mix(in srgb, #f4f9ff 14%, #5a5862); }
+.control.assigned.selected .face { fill: color-mix(in srgb, #f4f9ff 10%, #0a0c10); }
 .control.has-long.selected .face { stroke: none; }
-.control.has-long.selected .face-border { stroke: var(--selected); stroke-width: 2.5; }
-.control.selected { filter: drop-shadow(0 0 3px rgba(255, 255, 255, .9)) drop-shadow(0 0 10px rgba(255, 255, 255, .45)); }
+.control.has-long.selected .face-long { fill: color-mix(in srgb, #f4f9ff 10%, #2b2930); }
+.control.has-long.selected .face-border { stroke: var(--selected); stroke-width: 2.8; }
+.control.selected { filter: drop-shadow(0 0 2px #ffffff) drop-shadow(0 0 8px rgba(186, 230, 253, .75)) drop-shadow(0 4px 10px rgba(0, 0, 0, .65)); }
 .control.hit .face { fill: color-mix(in srgb, var(--select) 45%, #1c1a20); stroke: var(--select); stroke-width: 2.5; }
 .control.has-long.hit .face { stroke: none; }
 .control.has-long.hit .face-long { fill: color-mix(in srgb, var(--select) 35%, #2b2930); }

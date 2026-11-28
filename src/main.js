@@ -27,6 +27,8 @@ const backend = tauri ? {
   pickApp: () => tauri.core.invoke('pick_app'),
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
+  exportProfiles: profileId => tauri.core.invoke('export_profiles', { profileId: profileId ?? null }),
+  importProfiles: () => tauri.core.invoke('import_profiles'),
   runningApps: () => tauri.core.invoke('running_apps'),
   appMenus: pid => tauri.core.invoke('app_menus', { pid }),
 } : (() => {
@@ -76,6 +78,18 @@ const backend = tauri ? {
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
     pickApp: async () => 'Safari',
+    exportProfiles: async profileId => {
+      const list = profileId ? config.profiles.filter(p => p.id === profileId) : config.profiles;
+      const blob = new Blob([JSON.stringify({ format: 'padkey-profiles', version: 1, profiles: list }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = profileId ? `padkey-profile-${list[0]?.name ?? 'profile'}.json` : 'padkey-profiles.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      return a.download;
+    },
+    importProfiles: async () => null,
     runningApps: async () => [
       { pid: 101, name: 'CLIP STUDIO PAINT' },
       { pid: 102, name: 'Adobe Photoshop 2026' },
@@ -754,6 +768,41 @@ function openProfileMenu(anchor) {
       action: () => deleteCurrentProfile(),
     });
   }
+  items.push(
+    { divider: true },
+    {
+      label: curProf ? `「${curProf.name}」を書き出す…` : 'このプロファイルを書き出す…',
+      action: async () => {
+        try {
+          const path = await backend.exportProfiles?.(state.profile);
+          if (path) log(`プロファイル「${curProf?.name ?? state.profile}」を書き出しました (${path})`, 'info');
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+    {
+      label: 'すべてのプロファイルを書き出す…',
+      action: async () => {
+        try {
+          const path = await backend.exportProfiles?.(null);
+          if (path) log(`すべてのプロファイルを書き出しました (${path})`, 'info');
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+    {
+      label: 'プロファイルを読み込む…',
+      action: async () => {
+        try {
+          await backend.importProfiles?.();
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+  );
   openMenu(anchor, items);
 }
 
