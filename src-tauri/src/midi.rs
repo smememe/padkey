@@ -113,11 +113,10 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
                     *current = infos.clone();
                     changed
                 };
-                if changed {
-                    if let Err(e) = app.emit("ports", &infos) {
+                if changed
+                    && let Err(e) = app.emit("ports", &infos) {
                         eprintln!("PadKey: could not send the port list to the window: {e}");
                     }
-                }
             }
             Err(e) => eprintln!("PadKey: could not list MIDI ports: {e}"),
         }

@@ -167,7 +167,7 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
             url: format!("{RELEASES_PAGE_PREFIX}/releases"),
         });
     }
-    if status < 200 || status >= 300 {
+    if !(200..300).contains(&status) {
         return Err(format!("アップデートを確認できませんでした (HTTP {status})"));
     }
     let json: serde_json::Value = serde_json::from_str(body)
@@ -248,13 +248,11 @@ fn set_show_in_dock(
     {
         let next = shared.set_show_in_dock(on)?;
         apply_dock_policy(&app, next.show_in_dock);
-        if next.show_in_dock {
-            if let Some(w) = app.get_webview_window("main") {
-                if w.is_visible().unwrap_or(false) {
+        if next.show_in_dock
+            && let Some(w) = app.get_webview_window("main")
+                && w.is_visible().unwrap_or(false) {
                     show_main_window(&app);
                 }
-            }
-        }
         Ok(next)
     }
     #[cfg(not(target_os = "macos"))]
@@ -740,13 +738,11 @@ fn toggle_show_in_dock(app: &tauri::AppHandle) {
     match shared.set_show_in_dock(!current) {
         Ok(next) => {
             apply_dock_policy(app, next.show_in_dock);
-            if next.show_in_dock {
-                if let Some(w) = app.get_webview_window("main") {
-                    if w.is_visible().unwrap_or(false) {
+            if next.show_in_dock
+                && let Some(w) = app.get_webview_window("main")
+                    && w.is_visible().unwrap_or(false) {
                         show_main_window(app);
                     }
-                }
-            }
             let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next });
         }
         Err(e) => {
@@ -846,8 +842,8 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
         .icon_as_template(cfg!(target_os = "macos"))
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(|tray, event| {
-            if !cfg!(target_os = "macos") {
-                if let TrayIconEvent::Click {
+            if !cfg!(target_os = "macos")
+                && let TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
@@ -855,7 +851,6 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
                 {
                     show_main_window(tray.app_handle());
                 }
-            }
         });
     #[cfg(target_os = "macos")]
     {
@@ -1120,8 +1115,7 @@ mod tests {
         assert!(problem.is_none());
         assert_eq!(rt.config, initial);
 
-        let mut valid_next = Config::default();
-        valid_next.long_press_ms = 450;
+        let valid_next = Config { long_press_ms: 450, ..Default::default() };
         let released = rt.replace_config(valid_next.clone()).unwrap();
         assert!(released.is_empty());
         assert_eq!(rt.config, valid_next);
