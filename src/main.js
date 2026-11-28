@@ -532,9 +532,11 @@ function renderList() {
     row.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
     row.append(shapeWrap, name, what);
 
-    // If this is the long-press row of the immediately preceding tap row, place it inside the same bordered box.
-    if (r.long && lastItemLi && lastControlId === r.control.id) {
-      lastItemLi.classList.add('has-long');
+    // If this row belongs to the same physical control as the immediately preceding row
+    // (a button's long-press row or a knob's left-turn row), place it inside the same bordered box.
+    if (lastItemLi && lastControlId === r.control.id) {
+      lastItemLi.classList.add('has-sub');
+      row.classList.add('sub');
       lastItemLi.append(row);
       continue;
     }

@@ -87,7 +87,8 @@ body.list-resizing .appbar-lead { transition: none; }
 .assign-list .al-item:hover { background: rgba(230, 224, 233, .1); border-color: rgba(230, 224, 233, .18); }
 .assign-list .al-item.selected { background: rgba(244, 249, 255, .16); border-color: rgba(244, 249, 255, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
 .assign-list .al-row { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: 8px; align-items: center; min-width: 0; }
-.assign-list .al-row.long { padding-top: 3px; padding-left: 14px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.assign-list .al-row.sub { padding-top: 3px; border-top: 1px solid rgba(255, 255, 255, .08); }
+.assign-list .al-row.long { padding-left: 14px; }
 .assign-list .al-shape-wrap { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; color: var(--g, var(--md-outline)); }
 .assign-list .al-shape { display: block; }
 .assign-list .al-name { color: var(--md-on-surface-variant); font-size: 12px; white-space: nowrap; }
