@@ -537,25 +537,31 @@ function renderList() {
 function setListOpen(open) {
   $('#list-pane').hidden = !open;
   $('#workspace').classList.toggle('list-open', open);
+  document.body.classList.toggle('list-open', open);
   $('#list-toggle').setAttribute('aria-pressed', String(open));
   prefs.set('listOpen', open);
   renderList();
 }
 
 function setupList() {
-  const ws = $('#workspace');
-  ws.style.setProperty('--list-w', `${clampListWidth(prefs.get('listWidth', LIST_W.initial))}px`);
+  const setWidthCss = px => {
+    document.body.style.setProperty('--list-w', `${px}px`);
+    $('#workspace').style.setProperty('--list-w', `${px}px`);
+  };
+  setWidthCss(clampListWidth(prefs.get('listWidth', LIST_W.initial)));
   $('#list-toggle').addEventListener('click', () => setListOpen($('#list-pane').hidden));
   const handle = $('#list-pane .list-resizer');
   handle.addEventListener('pointerdown', e => {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     handle.classList.add('dragging');
+    document.body.classList.add('list-resizing');
     const startX = e.clientX;
     const startW = $('#list-pane').getBoundingClientRect().width;
-    const move = ev => ws.style.setProperty('--list-w', `${clampListWidth(startW + ev.clientX - startX)}px`);
+    const move = ev => setWidthCss(clampListWidth(startW + ev.clientX - startX));
     const up = () => {
       handle.classList.remove('dragging');
+      document.body.classList.remove('list-resizing');
       handle.removeEventListener('pointermove', move);
       prefs.set('listWidth', clampListWidth($('#list-pane').getBoundingClientRect().width));
     };
@@ -563,7 +569,7 @@ function setupList() {
     handle.addEventListener('pointerup', up, { once: true });
   });
   handle.addEventListener('dblclick', () => {
-    ws.style.setProperty('--list-w', `${LIST_W.initial}px`);
+    setWidthCss(LIST_W.initial);
     prefs.set('listWidth', LIST_W.initial);
   });
   setListOpen(!!prefs.get('listOpen', false));

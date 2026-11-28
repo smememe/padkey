@@ -49,6 +49,9 @@ button { font: inherit; cursor: pointer; }
 
 /* Top app bar */
 .appbar { display: flex; align-items: center; gap: 20px; padding: 0 16px 0 12px; background: var(--md-surface-container); }
+.appbar-lead { display: flex; align-items: center; width: 44px; flex: none; transition: width .16s cubic-bezier(.2, 0, 0, 1); }
+body.list-open .appbar-lead { width: calc(var(--list-w, 260px) - 8px); }
+body.list-resizing .appbar-lead { transition: none; }
 .spacer { flex: 1; }
 
 /* Segmented buttons (device switcher) */
