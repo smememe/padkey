@@ -16,48 +16,140 @@ const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: '�
 
 const backend = tauri ? {
   getConfig: () => tauri.core.invoke('get_config'),
-  setBinding: (key, binding) => tauri.core.invoke('set_binding', { key, binding }),
+  setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
+  setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
   tryAction: (action, delayMs) => { remindPermissionIfNeeded(); return tauri.core.invoke('try_action', { action, delayMs }); },
   pickPath: () => tauri.core.invoke('pick_path'),
+  pickApp: () => tauri.core.invoke('pick_app'),
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
+  exportProfiles: profileId => tauri.core.invoke('export_profiles', { profileId: profileId ?? null }),
+  importProfiles: () => tauri.core.invoke('import_profiles'),
+  runningApps: () => tauri.core.invoke('running_apps'),
+  appMenus: pid => tauri.core.invoke('app_menus', { pid }),
+  appIcon: name => tauri.core.invoke('app_icon', { name }),
 } : (() => {
+  const MOCK_ICONS = {
+    'CLIP STUDIO PAINT': 'data:image/png;base64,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',
+    'Adobe Photoshop 2026': 'data:image/png;base64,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',
+    'Finder': 'data:image/png;base64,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',
+  };
   const params = new URLSearchParams(location.search);
   const demo = params.has('demo');
   let mockTrusted = !params.has('untrusted');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
   const config = {
     format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
-    profiles: [{ id: 'common', name: '共通プロファイル', bindings: demo ? {
-      'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
-      'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
-      'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
-      'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
-      'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
-      'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
-      'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
-      'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
-      'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
-      'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
-    } : {} }],
+    profiles: [
+      { id: 'common', name: '共通プロファイル', bindings: demo ? {
+        'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
+        'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
+        'fm1/btn.OCT−': { label: 'ブラシ縮小', press: k('BracketLeft') },
+        'fm1/btn.OCT+': { label: 'ブラシ拡大', press: k('BracketRight') },
+        'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
+        'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
+        'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
+        'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
+        'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
+        'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
+        'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
+        'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
+      } : {} },
+      ...(demo ? [{
+        id: 'app:clip-studio-paint',
+        name: 'CLIP STUDIO PAINT',
+        app: 'CLIP STUDIO PAINT',
+        bindings: {
+          'fm1/key.53': { label: 'Gペン', press: k('KeyP') },
+          'fm1/btn.SEL': { label: '左右反転', press: { type: 'menu', path: ['表示', '回転・反転', '左右反転'] } },
+        },
+      }] : []),
+    ],
   };
   return {
     getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null }),
-    setBinding: async (key, binding) => {
-      const b = config.profiles[0].bindings;
+    setBinding: async (key, binding, profileId = 'common') => {
+      const p = config.profiles.find(x => x.id === profileId) ?? config.profiles[0];
+      const b = p.bindings;
       if (binding) b[key] = binding; else delete b[key];
       return structuredClone(config);
     },
+    setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
-    ports: async () => [],
+    ports: async () => (demo ? [{ id: 'fm1', name: 'FM-1' }] : []),
     mousePosition: async () => [640, 400],
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
+    pickApp: async () => 'Safari',
+    exportProfiles: async profileId => {
+      const now = new Date();
+      const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const list = profileId ? config.profiles.filter(p => p.id === profileId) : config.profiles;
+      const blob = new Blob([JSON.stringify({ format: 'padkey-profiles', version: 1, profiles: list }, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = profileId ? `padkey-profile-${list[0]?.name ?? 'profile'}-${ymd}.json` : `padkey-profiles-${ymd}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return a.download;
+    },
+    importProfiles: async () => null,
+    runningApps: async () => [
+      { pid: 101, name: 'CLIP STUDIO PAINT', icon: MOCK_ICONS['CLIP STUDIO PAINT'] },
+      { pid: 102, name: 'Adobe Photoshop 2026', icon: MOCK_ICONS['Adobe Photoshop 2026'] },
+      { pid: 103, name: 'Finder', icon: MOCK_ICONS['Finder'] },
+    ],
+    appIcon: async name => MOCK_ICONS[name] ?? null,
+    appMenus: async pid => {
+      if (pid === 103) {
+        return [
+          { title: 'ファイル', enabled: true, children: [
+            { title: '新規 Finder ウインドウ', enabled: true, children: [] },
+            { title: '新規フォルダ', enabled: true, children: [] },
+            { title: '複製', enabled: false, children: [] },
+          ] },
+          { title: '表示', enabled: true, children: [
+            { title: 'アイコン', enabled: true, children: [] },
+            { title: 'リスト', enabled: true, children: [] },
+          ] },
+        ];
+      }
+      return [
+        { title: 'ファイル', enabled: true, children: [
+          { title: '新規…', enabled: true, children: [] },
+          { title: '保存', enabled: true, children: [] },
+          { title: '別名で保存…', enabled: true, children: [] },
+          { title: '書き出し (単一レイヤー)', enabled: true, children: [
+            { title: '.png (PNG)…', enabled: true, children: [] },
+            { title: '.jpg (JPEG)…', enabled: true, children: [] },
+          ] },
+        ] },
+        { title: '編集', enabled: true, children: [
+          { title: '取り消し', enabled: true, children: [] },
+          { title: 'やり直し', enabled: false, children: [] },
+          { title: '変形', enabled: true, children: [
+            { title: '拡大・縮小・回転…', enabled: true, children: [] },
+            { title: '自由変形…', enabled: true, children: [] },
+            { title: '左右反転', enabled: true, children: [] },
+          ] },
+        ] },
+        { title: 'レイヤー', enabled: true, children: [
+          { title: '新規レイヤー', enabled: true, children: [
+            { title: 'ラスターレイヤー…', enabled: true, children: [] },
+            { title: 'ベクターレイヤー…', enabled: true, children: [] },
+            { title: 'トーン…', enabled: false, children: [] },
+          ] },
+          { title: 'レイヤーを複製', enabled: true, children: [] },
+          { title: '下のレイヤーと結合', enabled: false, children: [] },
+        ] },
+      ];
+    },
   };
 })();
 
@@ -82,31 +174,40 @@ const state = {
   recording: null, // AbortController while a shortcut is being recorded
   drafts: new Map(), // `${bindingKey}|press` -> an action still being filled in (not saved yet)
   openLong: new Set(), // binding keys whose long-press section the user opened
+  appIcons: new Map(), // appName -> icon data URL (`data:image/png;base64,...`)
 };
 
 const $ = sel => document.querySelector(sel);
 const isModelPort = (layout, name) => name.toLowerCase().includes(layout.match.port.toLowerCase());
 const instances = () => state.config?.devices ?? [];
 const shown = () => instances().find(i => i.id === state.shownId) ?? null;
-const profile = () => state.config.profiles.find(p => p.id === state.profile);
-const bindingOf = key => profile()?.bindings[key] ?? null;
+const profiles = () => state.config?.profiles ?? [];
+const profile = () => profiles().find(p => p.id === state.profile) ?? profiles()[0];
+const commonProfile = () => profiles().find(p => p.id === 'common') ?? profiles()[0];
+const isCommonProfile = () => state.profile === 'common';
+/** Direct binding on the currently edited profile (without fallback). */
+const ownBindingOf = key => profile()?.bindings[key] ?? null;
+/** Binding on the common profile (when viewing an app-specific profile). */
+const commonBindingOf = key => (isCommonProfile() ? null : commonProfile()?.bindings[key] ?? null);
+/** Effective binding for display: own binding if set, otherwise inherited from common. */
+const bindingOf = key => ownBindingOf(key) ?? commonBindingOf(key) ?? null;
+const isInherited = key => !isCommonProfile() && !ownBindingOf(key) && !!commonBindingOf(key);
 
-/** Text written on a control for a binding key: string for tap-only, {tap, long} when long-press is set, or null. */
+/** Text written on a control for a binding key: string for tap-only, {tap, long, inherited} when long-press or inherited, or null. */
 function displayText(key) {
   const b = bindingOf(key);
   if (!b) return null;
+  const inherited = isInherited(key);
   const tap = b.press ? (b.label || actionText(b.press)) : (b.label && !b.longPress ? b.label : null);
   const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
   if (!tap && !long) return null;
-  if (!long) return tap;
-  return { tap, long };
+  if (!long && !inherited) return tap;
+  return { tap, long, inherited };
 }
 
 // ---------- menus and messages ----------
 
-const PROFILES = [{ id: 'common', name: '共通プロファイル' }];
-
-/** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
+/** A Material 3 style menu under `anchor`. items: {label, icon, action, checked, disabled} or {divider}. */
 function openMenu(anchor, items) {
   const menu = $('#menu');
   if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
@@ -116,9 +217,21 @@ function openMenu(anchor, items) {
     b.className = 'menu-item';
     b.setAttribute('role', 'menuitem');
     b.disabled = !!it.disabled;
-    b.innerHTML = '<span class="check"></span><span class="txt"></span>';
-    b.querySelector('.check').textContent = it.checked ? '✓' : '';
-    b.querySelector('.txt').textContent = it.label;
+    const chk = document.createElement('span');
+    chk.className = 'check';
+    chk.textContent = it.checked ? '✓' : '';
+    b.append(chk);
+    if (it.icon) {
+      const img = document.createElement('img');
+      img.className = 'app-icon';
+      img.src = it.icon;
+      img.alt = '';
+      b.append(img);
+    }
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = it.label;
+    b.append(txt);
     b.addEventListener('click', () => { closeMenu(); it.action?.(); });
     return b;
   }));
@@ -144,7 +257,54 @@ function toast(message) {
 
 // ---------- rendering ----------
 
+function iconForProfile(p) {
+  if (!p || p.id === 'common') return null;
+  const appName = p.app || p.name;
+  return state.appIcons.get(appName) ?? null;
+}
+
+async function ensureProfileIcons() {
+  let changed = false;
+  for (const p of profiles()) {
+    if (p.id === 'common') continue;
+    const appName = p.app || p.name;
+    if (!appName || state.appIcons.has(appName)) continue;
+    state.appIcons.set(appName, null);
+    try {
+      const icon = await backend.appIcon?.(appName);
+      if (icon) {
+        state.appIcons.set(appName, icon);
+        changed = true;
+      }
+    } catch {
+      /* ignore icon lookup error */
+    }
+  }
+  if (changed) updateProfileButton();
+}
+
+function updateProfileButton() {
+  const curProf = profile();
+  if (!curProf) return;
+  $('#profile-name').textContent = curProf.name;
+  const iconEl = $('#profile-icon');
+  if (!iconEl) return;
+  const icon = iconForProfile(curProf);
+  if (icon) {
+    iconEl.src = icon;
+    iconEl.hidden = false;
+  } else {
+    iconEl.removeAttribute('src');
+    iconEl.hidden = true;
+  }
+}
+
 function refresh() {
+  if (!profiles().some(p => p.id === state.profile)) {
+    state.profile = 'common';
+  }
+  updateProfileButton();
+  ensureProfileIcons();
   state.index = buildIndex(instances(), state.layouts);
   state.connected = connectedInstances(instances(), state.layouts, state.ports);
   const current = shown();
@@ -206,20 +366,104 @@ const prefs = {
 };
 const clampListWidth = w => Math.min(LIST_W.max, Math.max(LIST_W.min, Math.round(w)));
 
+/** Classifies a control into its physical section on the unit (for grouping in the left list). */
+function controlSection(c) {
+  if (c.kind === 'knob') return { id: 'knobs', label: 'ノブ', color: 'var(--g-knob)' };
+  if (c.kind === 'button') {
+    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: '上部左の 2 ボタン', color: 'var(--g-button)' };
+    return { id: 'grid-buttons', label: '上部の 12 ボタン', color: 'var(--g-button)' };
+  }
+  if (c.kind === 'key') return { id: 'keys', label: '下の鍵盤ボタン', color: 'var(--g-key)' };
+  if (c.kind === 'pad') return { id: 'pads', label: 'パッド', color: 'var(--g-button)' };
+  return { id: 'other', label: 'その他', color: 'var(--md-outline)' };
+}
+
+/** Mini SVG icon for a section header showing the physical cluster shape. */
+function sectionMiniSvg(sectionId) {
+  switch (sectionId) {
+    case 'knobs':
+      return '<svg viewBox="0 0 16 14" width="16" height="14" aria-hidden="true"><circle cx="8" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+    case 'left-buttons':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><rect x="1.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="15.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    case 'grid-buttons':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true">'
+        + [0, 1, 2, 3, 4, 5].map(i => `<rect x="${2 + i * 4.2}" y="2" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/><rect x="${2 + i * 4.2}" y="8" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/>`).join('')
+        + '</svg>';
+    case 'keys':
+      return '<svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><rect x="3" y="1.5" width="4.2" height="11" rx="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="10.8" y="1.5" width="4.2" height="11" rx="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+    case 'pads':
+      return '<svg viewBox="0 0 20 14" width="20" height="14" aria-hidden="true">'
+        + [0, 1].flatMap(r => [0, 1].map(c => `<rect x="${4 + c * 6.5}" y="${1.5 + r * 6}" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/>`)).join('')
+        + '</svg>';
+    default:
+      return '';
+  }
+}
+
+/**
+ * TourBox Console-style shape icon drawn at the left of each row, matching the control's actual
+ * geometry (round knob with rotation arrow, wide rectangle for OCT-/+, square for the 12 buttons,
+ * vertical capsule for piano keys, large square for pads).
+ */
+function controlShapeSvg(c, suffix, isLong) {
+  if (c.kind === 'knob') {
+    const isCw = suffix === ':cw';
+    // Circle knob + pointer + directional arc arrow
+    const arc = isCw
+      ? '<path d="M13 3.2 A8.5 8.5 0 0 1 20.2 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M20.4 11.5 l-2.3-1.8 l3.3-.6 z" fill="currentColor"/>'
+      : '<path d="M11 3.2 A8.5 8.5 0 0 0 3.8 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M3.6 11.5 l2.3-1.8 l-3.3-.6 z" fill="currentColor"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true"><circle cx="12" cy="11" r="5.5" fill="rgba(208,188,255,.14)" stroke="currentColor" stroke-width="1.6"/><line x1="12" y1="11" x2="12" y2="6.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${arc}</svg>`;
+  }
+  if (c.kind === 'button' && c.w > c.h * 1.3) {
+    // Wide rectangular button (OCT- / OCT+)
+    const split = isLong
+      ? '<rect x="3" y="10" width="18" height="5.5" rx="1.5" fill="currentColor" opacity=".38"/><line x1="3" y1="10" x2="21" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="3" y="4.5" width="18" height="11" rx="2.5" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="3" y="4.5" width="18" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'button') {
+    // Square button (the 12-button cluster)
+    const split = isLong
+      ? '<rect x="5.5" y="10" width="13" height="6.5" rx="1.5" fill="currentColor" opacity=".38"/><line x1="5.5" y1="10" x2="18.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="5.5" y="3.5" width="13" height="13" rx="2.5" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="5.5" y="3.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'key') {
+    // Vertical capsule key (sharp keys slightly darker/higher cue)
+    const isSharp = (c.label ?? '').includes('#');
+    const fillOp = isSharp ? '.32' : '.14';
+    const split = isLong
+      ? '<rect x="7.5" y="10" width="9" height="8" rx="3.5" fill="currentColor" opacity=".42"/><line x1="7.5" y1="10" x2="16.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : `<rect x="7.5" y="2" width="9" height="16" rx="4.5" fill="currentColor" opacity="${fillOp}"/>`;
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="7.5" y="2" width="9" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'pad') {
+    // Drum pad (crisp square)
+    const split = isLong
+      ? '<rect x="4.5" y="10" width="15" height="7.5" rx="1" fill="currentColor" opacity=".38"/><line x1="4.5" y1="10" x2="19.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="4.5" y="2.5" width="15" height="15" rx="1.8" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="4.5" y="2.5" width="15" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  return '';
+}
+
 /** One row per assignment of the shown device, in drawing order; a long press gets an indented row. */
 function listRows(inst, layout) {
   const rows = [];
   for (const c of layout.controls) {
     if (c.inactive) continue;
+    const section = controlSection(c);
     const keys = c.kind === 'knob' ? [[':cw', ' ↻'], [':ccw', ' ↺']] : [['', '']];
     for (const [suffix, arrow] of keys) {
-      const b = bindingOf(`${inst.id}/${c.id}${suffix}`);
+      const fullKey = `${inst.id}/${c.id}${suffix}`;
+      const b = bindingOf(fullKey);
       if (!b) continue;
+      const inherited = isInherited(fullKey);
       const name = (c.label ?? c.id) + arrow;
       const hasTap = !!(b.press || b.label);
-      if (hasTap) rows.push({ control: c, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false });
+      if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
-      if (b.longPress) rows.push({ control: c, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name });
+      if (b.longPress) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
     }
   }
   return rows;
@@ -239,14 +483,38 @@ function renderList() {
     ul.replaceChildren(li);
     return;
   }
-  ul.replaceChildren(...rows.map(r => {
+  const elements = [];
+  let lastSectionId = null;
+  for (const r of rows) {
+    if (r.section.id !== lastSectionId) {
+      lastSectionId = r.section.id;
+      const header = document.createElement('li');
+      header.className = 'al-group';
+      header.style.setProperty('--g', r.section.color);
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'al-group-icon';
+      iconWrap.innerHTML = sectionMiniSvg(r.section.id);
+      const labelSpan = document.createElement('span');
+      labelSpan.className = 'al-group-label';
+      labelSpan.textContent = r.section.label;
+      header.append(iconWrap, labelSpan);
+      elements.push(header);
+    }
     const li = document.createElement('li');
+    li.className = 'al-item';
     li.dataset.control = r.control.id;
     if (r.long) li.classList.add('long');
-    li.style.setProperty('--g', `var(--g-${r.control.kind === 'pad' ? 'button' : r.control.kind})`);
+    if (r.inherited) li.classList.add('inherited');
+    li.style.setProperty('--g', r.section.color);
+
+    const shapeWrap = document.createElement('span');
+    shapeWrap.className = 'al-shape-wrap';
+    shapeWrap.innerHTML = controlShapeSvg(r.control, r.suffix, r.isLong);
+
     const name = document.createElement('span');
     name.className = 'al-name';
     name.textContent = r.name;
+
     const what = document.createElement('span');
     what.className = 'al-what';
     what.textContent = r.title || r.sum || '—';
@@ -256,11 +524,13 @@ function renderList() {
       sum.textContent = r.sum;
       what.append(sum);
     }
-    li.title = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
-    li.append(name, what);
+    const baseTitle = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
+    li.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
+    li.append(shapeWrap, name, what);
     li.addEventListener('click', () => { if (state.selectedControl !== r.control.id) selectControl(r.control.id); });
-    return li;
-  }));
+    elements.push(li);
+  }
+  ul.replaceChildren(...elements);
   markSelected();
 }
 
@@ -370,17 +640,17 @@ function knobSwapButton(cwKey, ccwKey) {
   btn.title = '右に回すと左に回すを入れ替える';
   btn.setAttribute('aria-label', '右に回すと左に回すを入れ替える');
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 3 3 7h3v8h2V7h3L7 3zm10 18 4-4h-3V9h-2v8h-3l4 4z"/></svg>';
-  const cw = bindingOf(cwKey), ccw = bindingOf(ccwKey);
+  const cw = ownBindingOf(cwKey), ccw = ownBindingOf(ccwKey);
   btn.disabled = !cw && !ccw;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     stopRecording();
     try {
-      state.config = await backend.setBinding(cwKey, ccw ?? null);
+      state.config = await backend.setBinding(cwKey, ccw ?? null, state.profile);
       try {
-        state.config = await backend.setBinding(ccwKey, cw ?? null);
+        state.config = await backend.setBinding(ccwKey, cw ?? null, state.profile);
       } catch (e) {
-        state.config = await backend.setBinding(cwKey, cw ?? null); // put the first one back
+        state.config = await backend.setBinding(cwKey, cw ?? null, state.profile); // put the first one back
         throw e;
       }
       for (const k of [cwKey, ccwKey]) for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
@@ -397,15 +667,39 @@ function knobSwapButton(cwKey, ccwKey) {
 
 /** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
 function slotEditor(key, n, isKnob) {
-  const b = bindingOf(key) ?? {};
+  const own = ownBindingOf(key);
+  const inherited = isInherited(key);
+  const b = own ?? (inherited ? commonBindingOf(key) : null) ?? {};
   const card = document.createElement('section');
-  card.className = 'slot';
+  card.className = 'slot' + (inherited ? ' is-inherited' : '');
   const title = n.dir === 'cw' ? '右に回す' : n.dir === 'ccw' ? '左に回す' : null;
   if (title) {
     const h = document.createElement('div');
     h.className = 'slot-title';
     h.textContent = title;
     card.append(h);
+  }
+  if (inherited) {
+    const note = document.createElement('div');
+    note.className = 'inherited-banner';
+    note.textContent = '共通プロファイルから引き継ぎ中 (変更するとこのアプリ専用になります)';
+    card.append(note);
+  } else if (!isCommonProfile() && own && commonBindingOf(key)) {
+    const row = document.createElement('div');
+    row.className = 'override-banner';
+    const txt = document.createElement('span');
+    txt.textContent = 'このアプリ専用の設定';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn-text small-btn override-reset';
+    resetBtn.textContent = '共通に戻す';
+    resetBtn.addEventListener('click', () => {
+      stopRecording();
+      for (const w of ['press', 'longPress']) state.drafts.delete(`${key}|${w}`);
+      save(key, {});
+    });
+    row.append(txt, resetBtn);
+    card.append(row);
   }
 
   card.append(titleField(b.label, v => save(key, { ...b, label: v })));
@@ -494,10 +788,12 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
     },
   ));
   if (!shown) return wrap;
+  const curProf = profile();
   wrap.append(actionBody(shown, {
     allowHold, holdNote,
     toast,
     backend,
+    preferredApp: curProf && curProf.id !== 'common' ? (curProf.app || curProf.name) : null,
     recording: { get: () => state.recording, set: c => { state.recording = c; } },
     onChange: a => { state.drafts.delete(draftKey); onChange(a); },
     onDraft: a => { state.drafts.set(draftKey, a); renderInspector(); },
@@ -514,7 +810,7 @@ async function save(key, binding) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
   const empty = !clean.label && !clean.longLabel && !clean.press && !clean.longPress;
   try {
-    state.config = await backend.setBinding(key, empty ? null : clean);
+    state.config = await backend.setBinding(key, empty ? null : clean, state.profile);
     renderStage();
     renderList();
     renderInspector();
@@ -522,6 +818,172 @@ async function save(key, binding) {
     toast(String(e));
     renderInspector();
   }
+}
+
+// ---------- app-specific profiles (Keyboard Maestro style: running apps list + choose from Applications) ----------
+
+function makeProfileId(appName) {
+  const slug = appName.trim().toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
+  let id = `app:${slug}`;
+  let n = 2;
+  while (profiles().some(p => p.id === id)) {
+    id = `app:${slug}-${n++}`;
+  }
+  return id;
+}
+
+function findProfileByAppName(appName) {
+  const norm = appName.trim().toLowerCase();
+  return profiles().find(p => p.id !== 'common' && ((p.app ?? p.name).trim().toLowerCase() === norm || p.name.trim().toLowerCase() === norm));
+}
+
+async function addOrSwitchAppProfile(appName) {
+  const cleanName = (appName ?? '').trim();
+  if (!cleanName) return;
+  const existing = findProfileByAppName(cleanName);
+  if (existing) {
+    switchProfile(existing.id);
+    return;
+  }
+  const newProf = {
+    id: makeProfileId(cleanName),
+    name: cleanName.slice(0, 40),
+    app: cleanName,
+    bindings: {},
+  };
+  try {
+    state.config = await backend.setProfiles([...profiles(), newProf]);
+    state.profile = newProf.id;
+    state.drafts.clear();
+    log(`プロファイル「${newProf.name}」を追加しました`, 'info');
+    refresh();
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+function switchProfile(profileId) {
+  stopRecording();
+  state.profile = profileId;
+  state.drafts.clear();
+  refresh();
+}
+
+async function deleteCurrentProfile() {
+  if (isCommonProfile()) return;
+  const cur = profile();
+  if (!cur) return;
+  const nextList = profiles().filter(p => p.id !== cur.id);
+  try {
+    state.config = await backend.setProfiles(nextList);
+    state.profile = 'common';
+    state.drafts.clear();
+    log(`プロファイル「${cur.name}」を削除しました`, 'info');
+    refresh();
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+async function openAddAppProfileMenu(anchor) {
+  let running = [];
+  try {
+    running = (await backend.runningApps?.()) ?? [];
+  } catch {
+    running = [];
+  }
+  for (const app of running) {
+    if (app.icon) state.appIcons.set(app.name, app.icon);
+  }
+  const items = [];
+  if (running.length) {
+    for (const app of running) {
+      const already = !!findProfileByAppName(app.name);
+      items.push({
+        label: already ? `${app.name} (登録済み)` : app.name,
+        icon: app.icon ?? state.appIcons.get(app.name) ?? null,
+        checked: already,
+        action: () => addOrSwitchAppProfile(app.name),
+      });
+    }
+  } else {
+    items.push({ label: '(起動中のアプリを取得できませんでした)', disabled: true });
+  }
+  items.push({ divider: true });
+  items.push({
+    label: 'ほかのアプリを選ぶ…',
+    action: async () => {
+      try {
+        const pickedName = await backend.pickApp?.();
+        if (pickedName) await addOrSwitchAppProfile(pickedName);
+      } catch (e) {
+        toast(String(e));
+      }
+    },
+  });
+  // Force open the menu with the running apps list under the profile button.
+  $('#menu').hidden = true;
+  openMenu(anchor, items);
+}
+
+async function openProfileMenu(anchor) {
+  await ensureProfileIcons();
+  const curProf = profile();
+  const items = [
+    ...profiles().map(p => ({
+      label: p.name,
+      icon: iconForProfile(p),
+      checked: p.id === state.profile,
+      action: () => switchProfile(p.id),
+    })),
+    { divider: true },
+    {
+      label: '＋ アプリ別のプロファイルを追加…',
+      action: () => openAddAppProfileMenu(anchor),
+    },
+  ];
+  if (!isCommonProfile() && curProf) {
+    items.push({
+      label: `「${curProf.name}」のプロファイルを削除`,
+      action: () => deleteCurrentProfile(),
+    });
+  }
+  items.push(
+    { divider: true },
+    {
+      label: curProf ? `「${curProf.name}」を書き出す…` : 'このプロファイルを書き出す…',
+      action: async () => {
+        try {
+          const path = await backend.exportProfiles?.(state.profile);
+          if (path) log(`プロファイル「${curProf?.name ?? state.profile}」を書き出しました (${path})`, 'info');
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+    {
+      label: 'すべてのプロファイルを書き出す…',
+      action: async () => {
+        try {
+          const path = await backend.exportProfiles?.(null);
+          if (path) log(`すべてのプロファイルを書き出しました (${path})`, 'info');
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+    {
+      label: 'プロファイルを読み込む…',
+      action: async () => {
+        try {
+          await backend.importProfiles?.();
+        } catch (e) {
+          toast(String(e));
+        }
+      },
+    },
+  );
+  openMenu(anchor, items);
 }
 
 function permissionCard() {
@@ -721,11 +1183,7 @@ async function main() {
   $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
     { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
   ]));
-  $('#profile-btn').addEventListener('click', e => openMenu(e.currentTarget, [
-    ...PROFILES.map(p => ({ label: p.name, checked: p.id === state.profile, action: () => { state.profile = p.id; $('#profile-name').textContent = p.name; } })),
-    { divider: true },
-    { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
-  ]));
+  $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording) {

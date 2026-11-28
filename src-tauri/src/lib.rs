@@ -3,6 +3,7 @@ mod config;
 mod engine;
 mod keymap;
 mod layouts;
+mod menus;
 mod midi;
 mod modtap;
 mod runtime;
@@ -14,13 +15,15 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
-use config::{Binding, Config, Instance};
+use config::{Binding, Config, Instance, Profile};
 use runtime::{Runtime, Shared};
 
 const MENU_EXPORT_CONFIG: &str = "export_config";
 const MENU_IMPORT_CONFIG: &str = "import_config";
 const TRAY_EXPORT_CONFIG: &str = "tray_export_config";
 const TRAY_IMPORT_CONFIG: &str = "tray_import_config";
+const MENU_EXPORT_PROFILES: &str = "export_profiles";
+const MENU_IMPORT_PROFILES: &str = "import_profiles";
 const TRAY_OPEN: &str = "tray_open";
 const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
@@ -28,6 +31,8 @@ const TRAY_SHOW_IN_DOCK: &str = "tray_show_in_dock";
 const TRAY_QUIT: &str = "tray_quit";
 const IMPORT_CONFIRM_MESSAGE: &str =
     "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
+const IMPORT_PROFILES_CONFIRM_MESSAGE: &str =
+    "選択したファイルのプロファイルを読み込みます。同じアプリのプロファイルがある場合は上書きされます (登録した機器やほかのプロファイルはそのまま残ります)。読み込みますか? 今の設定は config.json.bak に残ります。";
 
 struct AutostartMenuItem(CheckMenuItem<tauri::Wry>);
 #[cfg(target_os = "macos")]
@@ -70,13 +75,49 @@ fn get_config(shared: State<'_, Arc<Shared>>, problem: State<'_, LoadProblem>) -
 }
 
 #[tauri::command]
-fn set_binding(shared: State<'_, Arc<Shared>>, key: String, binding: Option<Binding>) -> Result<Config, String> {
-    shared.set_binding(key, binding)
+fn set_binding(
+    shared: State<'_, Arc<Shared>>,
+    profile: Option<String>,
+    key: String,
+    binding: Option<Binding>,
+) -> Result<Config, String> {
+    shared.set_binding(profile, key, binding)
+}
+
+#[tauri::command]
+fn set_profiles(shared: State<'_, Arc<Shared>>, profiles: Vec<Profile>) -> Result<Config, String> {
+    shared.set_profiles(profiles)
 }
 
 #[tauri::command]
 fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result<Config, String> {
     shared.set_devices(devices)
+}
+
+/// Lets the user choose an application from the Applications / Program Files folder for an app-specific profile.
+#[tauri::command]
+async fn pick_app(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let dir = if cfg!(target_os = "macos") {
+        "/Applications"
+    } else if cfg!(target_os = "windows") {
+        r"C:\Program Files"
+    } else {
+        ""
+    };
+    let mut dialog = app.dialog().file().set_title("プロファイルを作るアプリを選ぶ");
+    if !dir.is_empty() {
+        dialog = dialog.set_directory(dir);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dialog = dialog.add_filter("アプリケーション", &["exe"]);
+    }
+    let path = dialog
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())?;
+    menus::app_name_from_path(&path)
 }
 
 /// Lets the user choose an application or file for an "open" action. None when cancelled.
@@ -112,43 +153,203 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, Strin
     Ok(next)
 }
 
+/// Parses and validates an imported profile bundle JSON string.
+fn parse_imported_profiles(text: &str, display_path: &str) -> Result<config::ProfileBundle, String> {
+    let raw: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| format!("プロファイルファイルの形が正しくありません ({display_path}): {e}"))?;
+    let fmt = raw.get("format").and_then(|v| v.as_str());
+    if fmt == Some(config::FORMAT) {
+        return Err("これは設定全体のファイルです。「設定を読み込む…」から読み込んでください".into());
+    }
+    if fmt != Some(config::PROFILE_FORMAT) {
+        return Err("PadKey のプロファイルファイルではありません".into());
+    }
+    if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
+        if ver > config::VERSION as u64 {
+            return Err(format!("プロファイルファイルの形式が新しすぎます (version {ver})"));
+        }
+        if ver != config::VERSION as u64 {
+            return Err(format!("この版のプロファイルファイルには対応していません (version: {ver})"));
+        }
+    }
+    let bundle: config::ProfileBundle = serde_json::from_str(text)
+        .map_err(|e| format!("プロファイルファイルの形が正しくありません ({display_path}): {e}"))?;
+    bundle.validate()?;
+    Ok(bundle)
+}
+
+fn backup_current_config(shared: &Shared) -> Result<(), String> {
+    let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+    let cur_path = rt.path().clone();
+    let bak_path = cur_path.with_extension("json.bak");
+    if cur_path.exists() {
+        if let Some(dir) = bak_path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
+        }
+        std::fs::copy(&cur_path, &bak_path).map_err(|e| {
+            format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+        })?;
+    } else {
+        config::save(&bak_path, &rt.config).map_err(|e| {
+            format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+        })?;
+    }
+    Ok(())
+}
+
 /// Reads, validates, backs up (`config.json.bak`), and replaces the current configuration.
 fn import_config_from_path(shared: &Shared, src: &std::path::Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(src)
         .map_err(|e| format!("設定ファイルを読めませんでした ({}): {e}", src.display()))?;
     let next = parse_imported_config(&text, &src.display().to_string())?;
-
-    // Back up the current configuration to `config.json.bak` (1 generation, overwritten each time).
-    {
-        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-        let cur_path = rt.path().clone();
-        let bak_path = cur_path.with_extension("json.bak");
-        if cur_path.exists() {
-            if let Some(dir) = bak_path.parent() {
-                std::fs::create_dir_all(dir)
-                    .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
-            }
-            std::fs::copy(&cur_path, &bak_path).map_err(|e| {
-                format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
-            })?;
-        } else {
-            config::save(&bak_path, &rt.config).map_err(|e| {
-                format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
-            })?;
-        }
-    }
-
+    backup_current_config(shared)?;
     shared.replace_config(next)
+}
+
+/// Reads, validates, backs up (`config.json.bak`), and merges imported profiles into the current configuration.
+fn import_profiles_from_path(shared: &Shared, src: &std::path::Path) -> Result<(Config, usize), String> {
+    let text = std::fs::read_to_string(src)
+        .map_err(|e| format!("プロファイルファイルを読めませんでした ({}): {e}", src.display()))?;
+    let bundle = parse_imported_profiles(&text, &src.display().to_string())?;
+    let count = bundle.profiles.len();
+    backup_current_config(shared)?;
+    let existing = {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        rt.config.profiles.clone()
+    };
+    let merged = config::merge_profiles(&existing, bundle.profiles);
+    let next_cfg = shared.set_profiles(merged)?;
+    Ok((next_cfg, count))
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c })
+        .collect();
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        "profile".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Exports one profile (when `profile_id` is `Some`) or all profiles (`None`) to a JSON file chosen by the user.
+fn run_export_profiles(
+    app: &tauri::AppHandle,
+    shared: &Shared,
+    profile_id: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let date = today_yyyymmdd();
+    let (selected_profiles, default_name, title) = {
+        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(id) = profile_id {
+            let p = rt
+                .config
+                .profile(&id)
+                .ok_or_else(|| format!("プロファイルが見つかりません ({id})"))?
+                .clone();
+            let fname = format!("padkey-profile-{}-{date}.json", sanitize_filename(&p.name));
+            (vec![p], fname, "プロファイルを書き出す")
+        } else {
+            (
+                rt.config.profiles.clone(),
+                format!("padkey-profiles-{date}.json"),
+                "すべてのプロファイルを書き出す",
+            )
+        }
+    };
+    let picked = app
+        .dialog()
+        .file()
+        .set_title(title)
+        .set_file_name(&default_name)
+        .add_filter("JSON", &["json"])
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok());
+    let Some(dest) = picked else { return Ok(None) };
+    let bundle = config::ProfileBundle::new(selected_profiles);
+    bundle.validate()?;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("フォルダを作れませんでした ({}): {e}", dir.display()))?;
+    }
+    let json = serde_json::to_string_pretty(&bundle)
+        .map_err(|e| format!("プロファイルを書き出せませんでした: {e}"))?;
+    std::fs::write(&dest, json + "\n")
+        .map_err(|e| format!("プロファイルを保存できませんでした ({}): {e}", dest.display()))?;
+    Ok(Some(dest.display().to_string()))
+}
+
+/// Imports profiles from a JSON file chosen by the user after confirmation, validation and backup.
+fn run_import_profiles(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<Config>, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("読み込むプロファイルファイルを選ぶ")
+        .add_filter("JSON", &["json"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok());
+    let Some(src) = picked else { return Ok(None) };
+    let confirmed = app
+        .dialog()
+        .message(IMPORT_PROFILES_CONFIRM_MESSAGE)
+        .title("プロファイルを読み込む")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("読み込む".into(), "キャンセル".into()))
+        .blocking_show();
+    if !confirmed {
+        return Ok(None);
+    }
+    let (next, count) = import_profiles_from_path(shared, &src)?;
+    let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next.clone() });
+    let _ = app.emit(
+        "config-io",
+        ConfigIoEvent {
+            log: Some(format!("プロファイル {count} 件を読み込みました")),
+            error: None,
+        },
+    );
+    Ok(Some(next))
+}
+
+/// Formats a Unix timestamp (seconds) as `YYYYMMDD` in JST (UTC+9) using Howard Hinnant's civil-from-days algorithm.
+fn format_date_yyyymmdd(unix_secs: i64) -> String {
+    let local_secs = unix_secs + 9 * 3600;
+    let z = local_secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; // [0, 399]
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}{m:02}{d:02}")
+}
+
+fn today_yyyymmdd() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_date_yyyymmdd(secs)
 }
 
 /// Exports the current settings to a JSON file chosen by the user. `None` when cancelled.
 fn run_export_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let default_name = format!("padkey-config-{}.json", today_yyyymmdd());
     let picked = app
         .dialog()
         .file()
         .set_title("設定を書き出す")
-        .set_file_name("padkey-config.json")
+        .set_file_name(&default_name)
         .add_filter("JSON", &["json"])
         .blocking_save_file()
         .and_then(|p| p.into_path().ok());
@@ -210,9 +411,59 @@ async fn import_config(
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn export_profiles(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+    profile_id: Option<String>,
+) -> Result<Option<String>, String> {
+    let shared = shared.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run_export_profiles(&app, &shared, profile_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_profiles(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<Option<Config>, String> {
+    let shared = shared.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || run_import_profiles(&app, &shared))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Lists running foreground applications (excluding PadKey itself) for the menu picker.
+#[tauri::command]
+async fn running_apps() -> Result<Vec<menus::AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(menus::running_apps)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Reads the menu bar tree of a running application by its process ID.
+#[tauri::command]
+async fn app_menus(pid: i32) -> Result<Vec<menus::MenuNode>, String> {
+    tauri::async_runtime::spawn_blocking(move || menus::app_menus(pid))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Returns a 32x32 PNG data URL for an application's official icon.
+#[tauri::command]
+async fn app_icon(name: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || menus::app_icon(&name))
+        .await
+        .ok()
+        .flatten()
+}
+
 fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
     let export_item = MenuItem::with_id(handle, MENU_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
     let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
+    let export_prof_item = MenuItem::with_id(handle, MENU_EXPORT_PROFILES, "すべてのプロファイルを書き出す…", true, None::<&str>)?;
+    let import_prof_item = MenuItem::with_id(handle, MENU_IMPORT_PROFILES, "プロファイルを読み込む…", true, None::<&str>)?;
 
     let menu = Menu::default(handle)?;
     // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
@@ -222,6 +473,9 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
             let text = sub.text().unwrap_or_default();
             if text == "File" || text == "ファイル" {
                 let _ = sub.set_text("ファイル");
+                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                sub.insert(&import_prof_item, 0)?;
+                sub.insert(&export_prof_item, 0)?;
                 sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
                 sub.insert(&import_item, 0)?;
                 sub.insert(&export_item, 0)?;
@@ -240,6 +494,9 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                 &export_item,
                 &import_item,
                 &PredefinedMenuItem::separator(handle)?,
+                &export_prof_item,
+                &import_prof_item,
+                &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::close_window(handle, None)?,
             ],
         )?;
@@ -251,6 +508,9 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
             &[
                 &export_item,
                 &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &export_prof_item,
+                &import_prof_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::quit(handle, None)?,
             ],
@@ -450,15 +710,21 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             app.exit(0);
             return;
         }
-        MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG => {}
+        MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG | MENU_EXPORT_PROFILES
+        | MENU_IMPORT_PROFILES => {}
         _ => return,
     }
     let app = app.clone();
-    let is_export = id == MENU_EXPORT_CONFIG || id == TRAY_EXPORT_CONFIG;
+    let action = match id {
+        TRAY_EXPORT_CONFIG => MENU_EXPORT_CONFIG,
+        TRAY_IMPORT_CONFIG => MENU_IMPORT_CONFIG,
+        other => other,
+    }
+    .to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let shared = app.state::<Arc<Shared>>().inner().clone();
-        if is_export {
-            match run_export_config(&app, &shared) {
+        match action.as_str() {
+            MENU_EXPORT_CONFIG => match run_export_config(&app, &shared) {
                 Ok(Some(path)) => {
                     let _ = app.emit(
                         "config-io",
@@ -469,9 +735,8 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 Err(e) => {
                     let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
                 }
-            }
-        } else {
-            match run_import_config(&app, &shared) {
+            },
+            MENU_IMPORT_CONFIG => match run_import_config(&app, &shared) {
                 Ok(Some(_)) => {
                     let _ = app.emit(
                         "config-io",
@@ -482,7 +747,25 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 Err(e) => {
                     let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
                 }
+            },
+            MENU_EXPORT_PROFILES => match run_export_profiles(&app, &shared, None) {
+                Ok(Some(path)) => {
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent { log: Some(format!("プロファイルを書き出しました ({path})")), error: None },
+                    );
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                }
+            },
+            MENU_IMPORT_PROFILES => {
+                if let Err(e) = run_import_profiles(&app, &shared) {
+                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                }
             }
+            _ => {}
         }
     });
 }
@@ -566,13 +849,20 @@ pub fn run() {
             midi_ports,
             get_config,
             set_binding,
+            set_profiles,
             set_devices,
             accessibility,
             mouse_position,
             try_action,
             pick_path,
+            pick_app,
             export_config,
-            import_config
+            import_config,
+            export_profiles,
+            import_profiles,
+            running_apps,
+            app_menus,
+            app_icon
         ])
         .build(tauri::generate_context!())
         .expect("error while building PadKey");
@@ -607,6 +897,19 @@ mod tests {
         val2["version"] = serde_json::Value::Number(99.into());
         let err2 = parse_imported_config(&val2.to_string(), "future.json").unwrap_err();
         assert_eq!(err2, "設定ファイルの形式が新しすぎます (version 99)");
+    }
+
+    #[test]
+    fn parse_imported_profiles_validates_format_and_rejects_full_config() {
+        let full_cfg = serde_json::to_string(&Config::default()).unwrap();
+        let err = parse_imported_profiles(&full_cfg, "config.json").unwrap_err();
+        assert_eq!(err, "これは設定全体のファイルです。「設定を読み込む…」から読み込んでください");
+
+        let bundle = config::ProfileBundle::new(Config::default().profiles);
+        let parsed = parse_imported_profiles(&serde_json::to_string(&bundle).unwrap(), "profiles.json").unwrap();
+        assert_eq!(parsed, bundle);
+        // 2026-11-28 00:00:00 JST = 1795791600 Unix seconds
+        assert_eq!(format_date_yyyymmdd(1_795_791_600), "20261128");
     }
 
     #[test]

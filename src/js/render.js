@@ -42,9 +42,9 @@ function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
 
 /**
  * @param {object} layout
- * @param {(key: string) => (string|{tap?: string|null, long?: string|null}|null)} assigned
- *   text (or {tap, long} when a long press is assigned) to show for a control id, or
- *   `${id}:cw` / `${id}:ccw` for knob directions; null when nothing is assigned.
+ * @param {(key: string) => (string|{tap?: string|null, long?: string|null, inherited?: boolean}|null)} assigned
+ *   text (or {tap, long, inherited} when a long press is assigned or inherited from the common profile)
+ *   to show for a control id, or `${id}:cw` / `${id}:ccw` for knob directions; null when nothing is assigned.
  */
 export function renderLayout(layout, assigned) {
   const svg = el('svg', { viewBox: `0 0 ${layout.width} ${layout.height}`, class: 'layout ' + layout.id, role: 'img', 'aria-label': layout.name });
@@ -67,14 +67,21 @@ export function renderLayout(layout, assigned) {
         const rawCw = assigned(c.id + ':cw'), rawCcw = assigned(c.id + ':ccw');
         const cw = typeof rawCw === 'object' && rawCw ? rawCw.tap : rawCw;
         const ccw = typeof rawCcw === 'object' && rawCcw ? rawCcw.tap : rawCcw;
-        if (cw || ccw) g.classList.add('assigned');
-        g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? '' : ' empty')));
-        g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? '' : ' empty')));
+        const cwInh = !!(typeof rawCw === 'object' && rawCw?.inherited);
+        const ccwInh = !!(typeof rawCcw === 'object' && rawCcw?.inherited);
+        if (cw || ccw) {
+          g.classList.add('assigned');
+          if ((!cw || cwInh) && (!ccw || ccwInh)) g.classList.add('inherited');
+        }
+        g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? (cwInh ? ' inherited-text' : '') : ' empty')));
+        g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? (ccwInh ? ' inherited-text' : '') : ' empty')));
       }
     } else {
       const raw = assigned(c.id);
       const tap = typeof raw === 'string' ? raw : (raw?.tap ?? null);
       const long = typeof raw === 'object' && raw ? (raw.long ?? null) : null;
+      const inherited = !!(typeof raw === 'object' && raw?.inherited);
+      if (inherited) g.classList.add('inherited');
       const cx = c.x + c.w / 2;
       const big = c.kind === 'pad';
 
