@@ -56,14 +56,22 @@ body.list-resizing .appbar-lead { transition: none; }
 
 /* Segmented buttons (device switcher) */
 .segmented { display: flex; border: 1px solid var(--md-outline); border-radius: 20px; overflow: hidden; height: 40px; }
-.segmented button {
-  display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 0; border-left: 1px solid var(--md-outline);
-  background: transparent; color: var(--md-on-surface); font-weight: 500; letter-spacing: .01em;
+.segmented .seg-tab { display: flex; align-items: center; border-left: 1px solid var(--md-outline); color: var(--md-on-surface); }
+.segmented .seg-tab:first-child { border-left: 0; }
+.segmented .seg-tab.active { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.segmented .seg-tab:hover { background: rgba(230, 224, 233, .08); }
+.segmented .seg-tab.active:hover { background: #544e62; }
+.segmented .seg-main {
+  display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 6px 0 14px; border: 0;
+  background: transparent; color: inherit; font-weight: 500; letter-spacing: .01em;
 }
-.segmented button:first-child { border-left: 0; }
-.segmented button[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
-.segmented button:hover { background: rgba(230, 224, 233, .08); }
-.segmented button[aria-pressed="true"]:hover { background: #544e62; }
+.segmented .seg-more {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+  margin: 0 6px 0 0; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  color: var(--md-on-surface-variant); opacity: .75;
+}
+.segmented .seg-more svg { fill: currentColor; display: block; }
+.segmented .seg-more:hover { opacity: 1; background: rgba(230, 224, 233, .16); color: var(--md-on-surface); }
 .segmented .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--md-outline-variant); }
 .segmented .on .dot { background: var(--ok); }
 .segmented .off { color: var(--md-on-surface-variant); }
@@ -116,7 +124,6 @@ body.list-resizing .appbar-lead { transition: none; }
 
 /* + (add a device) and the profile switcher (Stream Deck style: click to switch) */
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 40px; margin-left: -12px; padding: 0; border: 1px solid var(--md-outline); border-radius: 20px; background: transparent; color: var(--md-on-surface); }
-.icon-btn.icon-more { width: 40px; margin-left: -12px; border-color: var(--md-outline-variant); }
 .icon-btn svg, .dropdown svg { fill: currentColor; display: block; }
 .icon-btn:hover { background: rgba(230, 224, 233, .08); }
 .dropdown { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 14px; border: 0; border-radius: 20px; background: transparent; color: var(--md-on-surface); font-size: 15px; font-weight: 500; }

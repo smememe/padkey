@@ -335,12 +335,19 @@ function refresh() {
   renderBanner();
 }
 
+let openDeviceMenuFor = null;
+
 function renderTabs() {
   $('#device-tabs').replaceChildren(...instances().map(inst => {
-    const b = document.createElement('button');
     const on = state.connected.has(inst.id);
-    b.className = on ? 'on' : 'off';
-    b.setAttribute('aria-pressed', String(inst.id === state.shownId));
+    const active = inst.id === state.shownId;
+    const wrap = document.createElement('div');
+    wrap.className = 'seg-tab ' + (on ? 'on' : 'off') + (active ? ' active' : '');
+
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'seg-main';
+    b.setAttribute('aria-pressed', String(active));
     b.title = on ? '接続中' : '未接続';
     b.innerHTML = '<span class="dot"></span><span class="label"></span>';
     b.querySelector('.label').textContent = inst.name;
@@ -350,7 +357,22 @@ function renderTabs() {
       state.selectedControl = null;
       refresh();
     });
-    return b;
+
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.id = `device-more-${inst.id}`;
+    more.className = 'seg-more';
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-label', `${inst.name} のメニュー`);
+    more.title = `${inst.name} の名前変更・削除`;
+    more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>';
+    more.addEventListener('click', e => {
+      e.stopPropagation();
+      openDeviceMenuFor?.(more, inst);
+    });
+
+    wrap.append(b, more);
+    return wrap;
   }));
 }
 
@@ -1458,11 +1480,9 @@ async function main() {
   $('#rename-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') submitRename(); });
   $('#rename-modal')?.addEventListener('click', e => { if (e.target.id === 'rename-modal') showRenameModal(null); });
 
-  $('#device-more')?.addEventListener('click', e => {
-    const inst = shown();
-    if (!inst) return;
+  openDeviceMenuFor = (anchor, inst) => {
     const canDelete = instances().length > 1;
-    openMenu(e.currentTarget, [
+    openMenu(anchor, [
       { label: `「${inst.name}」の名前を変更…`, action: () => showRenameModal(inst) },
       { divider: true },
       {
@@ -1472,8 +1492,10 @@ async function main() {
           const nextList = instances().filter(i => i.id !== inst.id);
           try {
             state.config = await backend.setDevices(nextList);
-            state.selectedControl = null;
-            state.userPicked = false;
+            if (state.shownId === inst.id) {
+              state.selectedControl = null;
+              state.userPicked = false;
+            }
             log(`機器「${inst.name}」を削除しました`, 'info');
             refresh();
           } catch (err) {
@@ -1482,7 +1504,7 @@ async function main() {
         },
       },
     ]);
-  });
+  };
 
   $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
     { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
