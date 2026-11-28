@@ -328,9 +328,7 @@ function sectionMiniSvg(sectionId) {
         + [0, 1, 2, 3, 4, 5].map(i => `<rect x="${2 + i * 4.2}" y="2" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/><rect x="${2 + i * 4.2}" y="8" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/>`).join('')
         + '</svg>';
     case 'keys':
-      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true">'
-        + [0, 1, 2, 3, 4].map(i => `<rect x="${3 + i * 5}" y="1.5" width="3.2" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/>`).join('')
-        + '</svg>';
+      return '<svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><rect x="3" y="1.5" width="4.2" height="11" rx="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="10.8" y="1.5" width="4.2" height="11" rx="2.1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
     case 'pads':
       return '<svg viewBox="0 0 20 14" width="20" height="14" aria-hidden="true">'
         + [0, 1].flatMap(r => [0, 1].map(c => `<rect x="${4 + c * 6.5}" y="${1.5 + r * 6}" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/>`)).join('')
