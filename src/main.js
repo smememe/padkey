@@ -75,7 +75,7 @@ const backend = tauri ? {
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
-    ports: async () => [],
+    ports: async () => (demo ? [{ id: 'fm1', name: 'FM-1' }] : []),
     mousePosition: async () => [640, 400],
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
