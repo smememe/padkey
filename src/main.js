@@ -40,6 +40,10 @@ const backend = tauri ? {
     format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
     profiles: [
       { id: 'common', name: '共通プロファイル', bindings: demo ? {
+        'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
+        'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
+        'fm1/btn.OCT−': { label: 'ブラシ縮小', press: k('BracketLeft') },
+        'fm1/btn.OCT+': { label: 'ブラシ拡大', press: k('BracketRight') },
         'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
         'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
         'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
@@ -47,8 +51,6 @@ const backend = tauri ? {
         'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
         'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
         'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
-        'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
-        'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
         'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
       } : {} },
       ...(demo ? [{
@@ -302,11 +304,95 @@ const prefs = {
 };
 const clampListWidth = w => Math.min(LIST_W.max, Math.max(LIST_W.min, Math.round(w)));
 
+/** Classifies a control into its physical section on the unit (for grouping in the left list). */
+function controlSection(c) {
+  if (c.kind === 'knob') return { id: 'knobs', label: 'ノブ', color: 'var(--g-knob)' };
+  if (c.kind === 'button') {
+    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: '左の 2 ボタン', color: 'var(--g-button)' };
+    return { id: 'grid-buttons', label: '上部の 12 ボタン', color: 'var(--g-button)' };
+  }
+  if (c.kind === 'key') return { id: 'keys', label: '下の鍵盤ボタン', color: 'var(--g-key)' };
+  if (c.kind === 'pad') return { id: 'pads', label: 'パッド', color: 'var(--g-button)' };
+  return { id: 'other', label: 'その他', color: 'var(--md-outline)' };
+}
+
+/** Mini SVG icon for a section header showing the physical cluster shape. */
+function sectionMiniSvg(sectionId) {
+  switch (sectionId) {
+    case 'knobs':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="7" y1="7" x2="7" y2="3" stroke="currentColor" stroke-width="1.4"/><circle cx="19" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="19" y1="7" x2="19" y2="3" stroke="currentColor" stroke-width="1.4"/></svg>';
+    case 'left-buttons':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><rect x="1.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="15.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    case 'grid-buttons':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true">'
+        + [0, 1, 2, 3, 4, 5].map(i => `<rect x="${2 + i * 4.2}" y="2" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/><rect x="${2 + i * 4.2}" y="8" width="3" height="4" rx=".8" fill="currentColor" opacity=".85"/>`).join('')
+        + '</svg>';
+    case 'keys':
+      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true">'
+        + [0, 1, 2, 3, 4].map(i => `<rect x="${3 + i * 5}" y="1.5" width="3.2" height="11" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/>`).join('')
+        + '</svg>';
+    case 'pads':
+      return '<svg viewBox="0 0 20 14" width="20" height="14" aria-hidden="true">'
+        + [0, 1].flatMap(r => [0, 1].map(c => `<rect x="${4 + c * 6.5}" y="${1.5 + r * 6}" width="5" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/>`)).join('')
+        + '</svg>';
+    default:
+      return '';
+  }
+}
+
+/**
+ * TourBox Console-style shape icon drawn at the left of each row, matching the control's actual
+ * geometry (round knob with rotation arrow, wide rectangle for OCT-/+, square for the 12 buttons,
+ * vertical capsule for piano keys, large square for pads).
+ */
+function controlShapeSvg(c, suffix, isLong) {
+  if (c.kind === 'knob') {
+    const isCw = suffix === ':cw';
+    // Circle knob + pointer + directional arc arrow
+    const arc = isCw
+      ? '<path d="M13 3.2 A8.5 8.5 0 0 1 20.2 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M20.4 11.5 l-2.3-1.8 l3.3-.6 z" fill="currentColor"/>'
+      : '<path d="M11 3.2 A8.5 8.5 0 0 0 3.8 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M3.6 11.5 l2.3-1.8 l-3.3-.6 z" fill="currentColor"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true"><circle cx="12" cy="11" r="5.5" fill="rgba(208,188,255,.14)" stroke="currentColor" stroke-width="1.6"/><line x1="12" y1="11" x2="12" y2="6.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${arc}</svg>`;
+  }
+  if (c.kind === 'button' && c.w > c.h * 1.3) {
+    // Wide rectangular button (OCT- / OCT+)
+    const split = isLong
+      ? '<rect x="3" y="10" width="18" height="5.5" rx="1.5" fill="currentColor" opacity=".38"/><line x1="3" y1="10" x2="21" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="3" y="4.5" width="18" height="11" rx="2.5" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="3" y="4.5" width="18" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'button') {
+    // Square button (the 12-button cluster)
+    const split = isLong
+      ? '<rect x="5.5" y="10" width="13" height="6.5" rx="1.5" fill="currentColor" opacity=".38"/><line x1="5.5" y1="10" x2="18.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="5.5" y="3.5" width="13" height="13" rx="2.5" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="5.5" y="3.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'key') {
+    // Vertical capsule key (sharp keys slightly darker/higher cue)
+    const isSharp = (c.label ?? '').includes('#');
+    const fillOp = isSharp ? '.32' : '.14';
+    const split = isLong
+      ? '<rect x="7.5" y="10" width="9" height="8" rx="3.5" fill="currentColor" opacity=".42"/><line x1="7.5" y1="10" x2="16.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : `<rect x="7.5" y="2" width="9" height="16" rx="4.5" fill="currentColor" opacity="${fillOp}"/>`;
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="7.5" y="2" width="9" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  if (c.kind === 'pad') {
+    // Drum pad (crisp square)
+    const split = isLong
+      ? '<rect x="4.5" y="10" width="15" height="7.5" rx="1" fill="currentColor" opacity=".38"/><line x1="4.5" y1="10" x2="19.5" y2="10" stroke="currentColor" stroke-width="1" opacity=".7"/>'
+      : '<rect x="4.5" y="2.5" width="15" height="15" rx="1.8" fill="currentColor" opacity=".16"/>';
+    return `<svg class="al-shape" viewBox="0 0 24 20" width="24" height="20" aria-hidden="true">${split}<rect x="4.5" y="2.5" width="15" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  }
+  return '';
+}
+
 /** One row per assignment of the shown device, in drawing order; a long press gets an indented row. */
 function listRows(inst, layout) {
   const rows = [];
   for (const c of layout.controls) {
     if (c.inactive) continue;
+    const section = controlSection(c);
     const keys = c.kind === 'knob' ? [[':cw', ' ↻'], [':ccw', ' ↺']] : [['', '']];
     for (const [suffix, arrow] of keys) {
       const fullKey = `${inst.id}/${c.id}${suffix}`;
@@ -315,9 +401,9 @@ function listRows(inst, layout) {
       const inherited = isInherited(fullKey);
       const name = (c.label ?? c.id) + arrow;
       const hasTap = !!(b.press || b.label);
-      if (hasTap) rows.push({ control: c, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited });
+      if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
-      if (b.longPress) rows.push({ control: c, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
+      if (b.longPress) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
     }
   }
   return rows;
@@ -337,15 +423,38 @@ function renderList() {
     ul.replaceChildren(li);
     return;
   }
-  ul.replaceChildren(...rows.map(r => {
+  const elements = [];
+  let lastSectionId = null;
+  for (const r of rows) {
+    if (r.section.id !== lastSectionId) {
+      lastSectionId = r.section.id;
+      const header = document.createElement('li');
+      header.className = 'al-group';
+      header.style.setProperty('--g', r.section.color);
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'al-group-icon';
+      iconWrap.innerHTML = sectionMiniSvg(r.section.id);
+      const labelSpan = document.createElement('span');
+      labelSpan.className = 'al-group-label';
+      labelSpan.textContent = r.section.label;
+      header.append(iconWrap, labelSpan);
+      elements.push(header);
+    }
     const li = document.createElement('li');
+    li.className = 'al-item';
     li.dataset.control = r.control.id;
     if (r.long) li.classList.add('long');
     if (r.inherited) li.classList.add('inherited');
-    li.style.setProperty('--g', `var(--g-${r.control.kind === 'pad' ? 'button' : r.control.kind})`);
+    li.style.setProperty('--g', r.section.color);
+
+    const shapeWrap = document.createElement('span');
+    shapeWrap.className = 'al-shape-wrap';
+    shapeWrap.innerHTML = controlShapeSvg(r.control, r.suffix, r.isLong);
+
     const name = document.createElement('span');
     name.className = 'al-name';
     name.textContent = r.name;
+
     const what = document.createElement('span');
     what.className = 'al-what';
     what.textContent = r.title || r.sum || '—';
@@ -357,10 +466,11 @@ function renderList() {
     }
     const baseTitle = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
     li.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
-    li.append(name, what);
+    li.append(shapeWrap, name, what);
     li.addEventListener('click', () => { if (state.selectedControl !== r.control.id) selectControl(r.control.id); });
-    return li;
-  }));
+    elements.push(li);
+  }
+  ul.replaceChildren(...elements);
   markSelected();
 }
 

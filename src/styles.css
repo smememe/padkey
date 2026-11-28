@@ -75,17 +75,21 @@ button { font: inherit; cursor: pointer; }
 .workspace.list-open { grid-template-columns: var(--list-w, 260px) minmax(0, 1fr) 280px; }
 .listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding-right: 8px; }
 .assign-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
-.assign-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 18px; }
-.assign-list li:hover { background: rgba(230, 224, 233, .06); }
-.assign-list li.selected { background: rgba(255, 255, 255, .12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.assign-list .al-group { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 8px 4px; border-top: 1px solid var(--md-outline-variant); color: var(--g, var(--md-on-surface-variant)); font-size: 11px; font-weight: 600; letter-spacing: .03em; cursor: default; user-select: none; }
+.assign-list .al-group:first-child { margin-top: 0; padding-top: 2px; border-top: 0; }
+.assign-list .al-group-icon { display: inline-flex; align-items: center; color: var(--g, var(--md-outline)); opacity: .9; }
+.assign-list .al-group-label { color: var(--md-on-surface-variant); }
+.assign-list .al-item { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 18px; }
+.assign-list .al-item:hover { background: rgba(230, 224, 233, .06); }
+.assign-list .al-item.selected { background: rgba(244, 249, 255, .14); box-shadow: inset 0 0 0 1px rgba(244, 249, 255, .75); }
+.assign-list .al-shape-wrap { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; color: var(--g, var(--md-outline)); }
+.assign-list .al-shape { display: block; }
 .assign-list .al-name { color: var(--md-on-surface-variant); font-size: 12px; white-space: nowrap; }
-.assign-list .al-name::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--g, var(--md-outline)); vertical-align: 1px; }
 .assign-list .al-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--md-on-surface); }
 .assign-list .al-what .al-sum { color: var(--md-on-surface-variant); margin-left: 6px; }
-.assign-list li.long { padding-left: 22px; }
-.assign-list li.long .al-name { font-size: 11px; }
-.assign-list li.long .al-name::before { display: none; }
-.assign-list .al-empty { cursor: default; color: var(--md-on-surface-variant); font-size: 12px; }
+.assign-list .al-item.long { padding-left: 20px; }
+.assign-list .al-item.long .al-name { font-size: 11px; }
+.assign-list .al-empty { padding: 5px 8px; cursor: default; color: var(--md-on-surface-variant); font-size: 12px; }
 .assign-list .al-empty:hover { background: none; }
 .list-resizer { position: absolute; top: 0; right: -9px; width: 8px; height: 100%; cursor: col-resize; }
 .list-resizer:hover, .list-resizer.dragging { background: linear-gradient(to right, transparent 3px, var(--md-outline) 3px, var(--md-outline) 5px, transparent 5px); }
