@@ -76,13 +76,14 @@ body.list-resizing .appbar-lead { transition: none; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; padding: 0 12px 12px; min-height: 0; }
 /* Optional list of assignments on the left (owner 11-28): opens and closes, and its width can be dragged. */
 .workspace.list-open { grid-template-columns: var(--list-w, 260px) minmax(0, 1fr) 280px; }
-.listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding-right: 8px; }
-.assign-list { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 0; }
-.assign-list .al-group { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 8px 4px; border-top: 1px solid var(--md-outline-variant); color: var(--g, var(--md-on-surface-variant)); font-size: 11px; font-weight: 600; letter-spacing: .03em; cursor: default; user-select: none; }
-.assign-list .al-group:first-child { margin-top: 0; padding-top: 2px; border-top: 0; }
-.assign-list .al-group-icon { display: inline-flex; align-items: center; color: var(--g, var(--md-outline)); opacity: .9; }
+.listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding-left: 0; padding-right: 0; }
+.listpane > .pane-title { margin: 4px 12px 8px; }
+.assign-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+.assign-list .al-group { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 5px 12px; background: var(--md-surface-container-high); border-top: 1px solid var(--md-outline-variant); border-bottom: 1px solid rgba(255, 255, 255, .05); color: var(--g, var(--md-on-surface-variant)); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .04em; cursor: default; user-select: none; }
+.assign-list .al-group:first-child { margin-top: 0; }
+.assign-list .al-group-icon { display: inline-flex; align-items: center; color: var(--g, var(--md-outline)); opacity: .95; }
 .assign-list .al-group-label { color: var(--md-on-surface-variant); }
-.assign-list .al-item { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 18px; }
+.assign-list .al-item { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 0 6px; padding: 5px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 18px; }
 .assign-list .al-item:hover { background: rgba(230, 224, 233, .06); }
 .assign-list .al-item.selected { background: rgba(244, 249, 255, .14); box-shadow: inset 0 0 0 1px rgba(244, 249, 255, .75); }
 .assign-list .al-shape-wrap { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 20px; color: var(--g, var(--md-outline)); }
