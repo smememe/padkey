@@ -362,7 +362,7 @@ function renderStage() {
   if (swapBtn) {
     swapBtn.hidden = !inst;
     swapBtn.setAttribute('aria-pressed', String(state.swapMode));
-    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : '配置を入れ替え';
+    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : 'アクション配置を入れ替え';
   }
   board.classList.toggle('swap-mode', state.swapMode);
   if (!inst) return;
