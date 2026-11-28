@@ -95,12 +95,117 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
+const RELEASES_API_URL: &str = "https://api.github.com/repos/smememe/padkey/releases/latest";
+const RELEASES_PAGE_PREFIX: &str = "https://github.com/smememe/padkey";
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AppSettings {
     autostart: bool,
     show_in_dock: bool,
     is_macos: bool,
+    version: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current: String,
+    latest: Option<String>,
+    has_update: bool,
+    url: String,
+}
+
+fn parse_semver(tag: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = tag.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
+    }
+}
+
+fn fetch_latest_release() -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let output = std::process::Command::new(curl)
+        .args([
+            "-sS",
+            "-L",
+            "--max-time",
+            "8",
+            "-w",
+            "\n%{http_code}",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            &format!("User-Agent: PadKey/{current}"),
+            RELEASES_API_URL,
+        ])
+        .output()
+        .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
+
+    if !output.status.success() {
+        return Err("GitHub に接続できませんでした (ネットワーク接続を確かめてください)".into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
+    let status = status_str.trim().parse::<u16>().unwrap_or(0);
+    if status == 404 {
+        return Ok(UpdateInfo {
+            current,
+            latest: None,
+            has_update: false,
+            url: format!("{RELEASES_PAGE_PREFIX}/releases"),
+        });
+    }
+    if status < 200 || status >= 300 {
+        return Err(format!("アップデートを確認できませんでした (HTTP {status})"));
+    }
+    let json: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| format!("リリース情報の形式が正しくありません: {e}"))?;
+    let tag = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("最新のバージョン番号を読み取れませんでした")?;
+    let html_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with(RELEASES_PAGE_PREFIX))
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{RELEASES_PAGE_PREFIX}/releases"));
+    let has_update = is_newer_version(&current, tag);
+    Ok(UpdateInfo {
+        current,
+        latest: Some(tag.to_string()),
+        has_update,
+        url: html_url,
+    })
+}
+
+#[tauri::command]
+async fn check_update() -> Result<UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(fetch_latest_release)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_release_url(url: String) -> Result<(), String> {
+    if !url.starts_with(RELEASES_PAGE_PREFIX) {
+        return Err("許可されていない URL です".into());
+    }
+    sender::open_target(&url)
 }
 
 #[tauri::command]
@@ -112,6 +217,7 @@ fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Ap
         autostart,
         show_in_dock,
         is_macos: cfg!(target_os = "macos"),
+        version: env!("CARGO_PKG_VERSION").to_string(),
     }
 }
 
@@ -936,6 +1042,8 @@ pub fn run() {
             set_autostart,
             set_show_in_dock,
             set_long_press_ms,
+            check_update,
+            open_release_url,
             accessibility,
             mouse_position,
             try_action,
@@ -995,6 +1103,10 @@ mod tests {
         assert_eq!(parsed, bundle);
         // 2026-11-28 00:00:00 JST = 1795791600 Unix seconds
         assert_eq!(format_date_yyyymmdd(1_795_791_600), "20261128");
+        assert!(is_newer_version("0.1.0", "v0.2.0"));
+        assert!(is_newer_version("0.1.0", "1.0.0"));
+        assert!(!is_newer_version("0.1.0", "v0.1.0"));
+        assert!(!is_newer_version("1.2.0", "v1.1.9"));
     }
 
     #[test]

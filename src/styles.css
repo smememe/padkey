@@ -272,6 +272,10 @@ body.list-resizing .appbar-lead { transition: none; }
 .settings-num { width: 76px; min-height: 34px; padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; }
 .settings-check { font-size: 14px; color: var(--md-on-surface); }
 .settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-version { font-size: 13px; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
+.settings-update-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--md-surface-container); color: var(--md-on-surface-variant); font-size: 12px; line-height: 18px; }
+.settings-update-status.has-update { background: rgba(208, 188, 255, .12); color: var(--md-on-surface); }
+.settings-update-status.error { color: var(--md-error); }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20; max-width: 560px; padding: 14px 16px; border-radius: 4px; background: var(--md-on-surface); color: var(--md-surface); font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
 
 /* Action types (hotkey / menu / mouse / text / sequence) */

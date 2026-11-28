@@ -23,6 +23,8 @@ const backend = tauri ? {
   setAutostart: on => tauri.core.invoke('set_autostart', { on }),
   setShowInDock: on => tauri.core.invoke('set_show_in_dock', { on }),
   setLongPressMs: ms => tauri.core.invoke('set_long_press_ms', { ms }),
+  checkUpdate: () => tauri.core.invoke('check_update'),
+  openReleaseUrl: url => tauri.core.invoke('open_release_url', { url }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
@@ -85,10 +87,12 @@ const backend = tauri ? {
     },
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
-    getAppSettings: async () => ({ autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true }),
+    getAppSettings: async () => ({ autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true, version: '0.1.0' }),
     setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
     setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
+    checkUpdate: async () => ({ current: '0.1.0', latest: 'v0.1.0', hasUpdate: false, url: 'https://github.com/smememe/padkey/releases' }),
+    openReleaseUrl: async url => { window.open(url, '_blank', 'noopener'); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => (demo ? [{ id: 'fm1', name: 'FM-1' }] : []),
     mousePosition: async () => [640, 400],
@@ -1264,6 +1268,8 @@ async function main() {
         const cbDock = $('#settings-show-dock');
         if (dockRow) dockRow.hidden = !s.isMacos;
         if (cbDock) cbDock.checked = !!s.showInDock;
+        const verEl = $('#settings-version');
+        if (verEl && s.version) verEl.textContent = `PadKey v${s.version}`;
       }
     } catch {
       /* ignore */
@@ -1342,6 +1348,41 @@ async function main() {
       }
     } catch (e) {
       toast(String(e));
+    }
+  });
+  $('#settings-check-update')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const statusEl = $('#settings-update-status');
+    if (!statusEl) return;
+    btn.disabled = true;
+    statusEl.className = 'settings-update-status';
+    statusEl.textContent = '最新のバージョンを確認しています…';
+    statusEl.hidden = false;
+    try {
+      const info = await backend.checkUpdate();
+      if (info.hasUpdate && info.latest) {
+        statusEl.replaceChildren();
+        const msg = document.createElement('span');
+        msg.textContent = `新しいバージョン (${info.latest}) が公開されています。`;
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn-text small-btn';
+        openBtn.textContent = 'ダウンロードページを開く';
+        openBtn.addEventListener('click', async () => {
+          try { await backend.openReleaseUrl(info.url); } catch (err) { toast(String(err)); }
+        });
+        statusEl.className = 'settings-update-status has-update';
+        statusEl.append(msg, openBtn);
+      } else if (!info.latest) {
+        statusEl.textContent = `現在のバージョン (v${info.current}) を使用しています。`;
+      } else {
+        statusEl.textContent = `最新のバージョンです (v${info.current})。`;
+      }
+    } catch (err) {
+      statusEl.className = 'settings-update-status error';
+      statusEl.textContent = String(err);
+    } finally {
+      btn.disabled = false;
     }
   });
 
