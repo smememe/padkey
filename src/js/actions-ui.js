@@ -215,20 +215,22 @@ function tryButton(action, ctx) {
 }
 
 function menuEditor(action, commit, ctx, inSequence) {
-  const input = el('input', 'text-input');
-  input.type = 'text';
-  input.value = action.path.join(' > ');
-  input.setAttribute('aria-label', 'メニュー');
-  input.addEventListener('change', () => {
-    const path = input.value.split(/>|＞/).map(s => s.trim()).filter(Boolean);
-    commit({ ...action, path });
-  });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  const hasPath = action.path.length > 0;
+  const startOpen = !hasPath;
 
-  const pickBtn = el('button', 'btn-tonal small-btn', 'メニューから選ぶ…');
+  const summaryRow = el('div', 'action-row menu-picked-row');
+  const chosenLabel = el(
+    'span',
+    'menu-picked' + (hasPath ? '' : ' empty'),
+    hasPath ? action.path.join(' ▸ ') : 'メニュー項目を選んでください',
+  );
+  if (hasPath) chosenLabel.title = action.path.join(' > ');
+  const pickBtn = el('button', 'btn-tonal small-btn', startOpen ? '閉じる' : '変更…');
   pickBtn.type = 'button';
+  summaryRow.append(chosenLabel, pickBtn);
+
   const picker = el('div', 'menu-picker');
-  picker.hidden = true;
+  picker.hidden = !startOpen;
 
   let loadedApps = [];
   let currentTree = [];
@@ -264,9 +266,8 @@ function menuEditor(action, commit, ctx, inSequence) {
   }
 
   function selectPath(path) {
-    input.value = path.join(' > ');
     picker.hidden = true;
-    pickBtn.textContent = 'メニューから選ぶ…';
+    pickBtn.textContent = '変更…';
     commit({ ...action, path });
   }
 
@@ -299,7 +300,7 @@ function menuEditor(action, commit, ctx, inSequence) {
         const btn = el(
           'button',
           'menu-leaf' + (!item.enabled ? ' is-disabled' : '') + (joined === currentJoined ? ' current' : ''),
-          joined,
+          item.path.join(' ▸ '),
         );
         btn.type = 'button';
         if (!item.enabled) btn.title = '今は無効 (灰色) ですが、選んで割り当てられます';
@@ -361,7 +362,7 @@ function menuEditor(action, commit, ctx, inSequence) {
       renderTree();
     } catch (e) {
       if (seq !== loadSeq) return;
-      setStatus(`${e} (下の欄に手入力もできます)`, true);
+      setStatus(String(e), true);
     }
   }
 
@@ -384,7 +385,7 @@ function menuEditor(action, commit, ctx, inSequence) {
         const opt = el('option', null, '(起動中のアプリがありません)');
         opt.value = '';
         appSelect.append(opt);
-        setStatus('メニューを読み取れるアプリが見つかりません (下の欄に手入力できます)', true);
+        setStatus('メニューを読み取れるアプリが見つかりません', true);
         return;
       }
       for (const a of loadedApps) {
@@ -401,7 +402,7 @@ function menuEditor(action, commit, ctx, inSequence) {
     } catch (e) {
       if (seq !== loadSeq) return;
       appSelect.replaceChildren(el('option', null, '(一覧を取得できません)'));
-      setStatus(`${e} (下の欄に手入力できます)`, true);
+      setStatus(String(e), true);
     } finally {
       if (seq === loadSeq) reloadBtn.disabled = false;
     }
@@ -416,15 +417,18 @@ function menuEditor(action, commit, ctx, inSequence) {
   pickBtn.addEventListener('click', () => {
     const opening = picker.hidden;
     picker.hidden = !opening;
-    pickBtn.textContent = opening ? '一覧を閉じる' : 'メニューから選ぶ…';
+    pickBtn.textContent = opening ? '閉じる' : (hasPath ? '変更…' : '選ぶ…');
     if (opening) loadApps(selectedPid);
   });
 
+  if (startOpen) {
+    loadApps(selectedPid);
+  }
+
   const out = [
-    pickBtn,
+    summaryRow,
     picker,
-    input,
-    el('p', 'hint-small', '指定のメニュー項目を実行します。「メニューから選ぶ…」で起動中のアプリから選ぶか、順に「>」で区切って入力してください。(例: レイヤー > 新規レイヤー > ラスターレイヤー)'),
+    el('p', 'hint-small', '起動中のアプリのメニューから実行する項目を選びます。'),
   ];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;

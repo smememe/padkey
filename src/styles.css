@@ -297,6 +297,9 @@ button { font: inherit; cursor: pointer; }
 .long-fold > summary .icon-small { margin-left: auto; }
 
 /* Menu picker (app selector + searchable menu tree) */
+.menu-picked-row { padding: 6px 10px; border: 1px solid var(--md-outline-variant); border-radius: 8px; background: var(--md-surface-container-high); }
+.menu-picked { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--md-on-surface); word-break: break-word; }
+.menu-picked.empty { color: var(--md-on-surface-variant); }
 .menu-picker { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--md-outline-variant); border-radius: 8px; background: var(--md-surface-container-high); }
 .menu-picker-bar { display: flex; align-items: center; gap: 4px; }
 .menu-app-select { flex: 1; min-width: 0; height: 34px; padding: 0 8px; border: 1px solid var(--md-outline); border-radius: 4px; background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; }
