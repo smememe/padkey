@@ -1205,7 +1205,23 @@ async function main() {
       const modal = $('#perm-modal');
       if (modal && !modal.hidden) dismissPermissionModal();
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && !state.recording) {
+      e.preventDefault();
+      const lb = $('#logbox');
+      if (lb) {
+        lb.hidden = !lb.hidden;
+        if (!lb.hidden) lb.open = true;
+        prefs.set('showLog', !lb.hidden);
+      }
+    }
   });
+
+  const showLog = new URLSearchParams(location.search).has('log') || !!prefs.get('showLog', false);
+  const lb = $('#logbox');
+  if (lb) {
+    lb.hidden = !showLog;
+    if (showLog) lb.open = true;
+  }
 
   setupList();
   state.ports = await backend.ports();

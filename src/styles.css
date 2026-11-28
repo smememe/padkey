@@ -77,12 +77,12 @@ body.list-resizing .appbar-lead { transition: none; }
 /* Optional list of assignments on the left (owner 11-28): opens and closes, and its width can be dragged. */
 .workspace.list-open { grid-template-columns: var(--list-w, 260px) minmax(0, 1fr) 280px; }
 .listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; }
-.listpane > .pane-title { margin: 0; padding: 10px 14px; background: var(--md-surface-container-lowest); border-bottom: 1px solid var(--md-outline-variant); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .06em; color: var(--md-outline); user-select: none; }
+.listpane > .pane-title, .inspector > .pane-title { margin: 0; padding: 12px 14px; background: #2b2933; border-bottom: 1px solid var(--md-outline-variant); font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: .02em; color: #ffffff; user-select: none; }
 .assign-list { list-style: none; margin: 0; padding: 0 0 8px; overflow-y: auto; overflow-x: hidden; min-height: 0; }
-.assign-list .al-group { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 6px 12px 6px 10px; background: #383542; border-top: 1px solid rgba(255, 255, 255, .12); border-bottom: 1px solid rgba(0, 0, 0, .45); border-left: 3px solid var(--g, var(--md-outline)); color: var(--g, var(--md-on-surface)); font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: .04em; cursor: default; user-select: none; }
+.assign-list .al-group { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 6px 12px 6px 10px; background: #3f3c4a; border-top: 1px solid rgba(255, 255, 255, .14); border-bottom: 1px solid rgba(0, 0, 0, .45); border-left: 3px solid var(--g, var(--md-outline)); color: var(--g, var(--md-on-surface)); font-size: 12px; line-height: 16px; font-weight: 700; letter-spacing: .03em; cursor: default; user-select: none; }
 .assign-list .al-group:first-child { margin-top: 0; border-top: 0; }
 .assign-list .al-group-icon { display: inline-flex; align-items: center; color: var(--g, var(--md-outline)); }
-.assign-list .al-group-label { color: #e6e0e9; }
+.assign-list .al-group-label { color: #f4eff8; }
 .assign-list .al-item { display: grid; grid-template-columns: 24px auto minmax(0, 1fr); column-gap: 8px; align-items: center; margin: 2px 6px; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; font-size: 13px; line-height: 18px; transition: background-color .1s, border-color .1s; }
 .assign-list .al-item:hover { background: rgba(230, 224, 233, .1); border-color: rgba(230, 224, 233, .18); }
 .assign-list .al-item.selected { background: rgba(244, 249, 255, .16); border-color: rgba(244, 249, 255, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
@@ -191,7 +191,6 @@ body.list-resizing .appbar-lead { transition: none; }
 
 /* Inspector (right): the selected control, like the Stream Deck property inspector */
 .inspector { display: grid; grid-template-rows: auto 1fr auto; padding: 0; overflow: hidden; }
-.inspector > .pane-title { margin: 0; padding: 10px 14px; background: var(--md-surface-container-lowest); border-bottom: 1px solid var(--md-outline-variant); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .06em; color: var(--md-outline); user-select: none; }
 .insp { overflow: auto; min-height: 0; padding: 12px; }
 .insp-head { display: flex; align-items: center; gap: 10px; margin: 0 -12px 12px; padding: 10px 14px; background: #383542; border-bottom: 1px solid rgba(0, 0, 0, .45); border-left: 3px solid var(--g, var(--md-primary)); font-size: 18px; line-height: 24px; user-select: none; }
 .insp-kind { font-size: 13px; line-height: 18px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(0, 0, 0, .3); color: var(--g, var(--md-primary)); }
