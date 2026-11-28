@@ -266,6 +266,38 @@ pub fn app_name_from_path(path: &str) -> Option<String> {
     }
 }
 
+/// Strips Windows access-key mnemonics such as `"ファイル(&F)"`, `"新規（&N）..."`, or `"&File"`
+/// and any trailing tab-separated shortcut hint (`"新規(&N)\tCtrl+N"` -> `"新規"`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn clean_win_menu_title(raw: &str) -> String {
+    let before_tab = raw.split('\t').next().unwrap_or(raw).trim();
+    let mut s = before_tab.to_string();
+    for (open, close) in [("(&", ")"), ("（&", "）")] {
+        while let Some(start) = s.find(open) {
+            let after = &s[start + open.len()..];
+            if let Some(end) = after.find(close) {
+                if end <= 4 {
+                    s.replace_range(start..start + open.len() + end + close.len(), "");
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' {
+            if chars.peek() == Some(&'&') {
+                out.push(chars.next().unwrap());
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
@@ -290,6 +322,169 @@ mod imp {
             attribute: CFStringRef,
             value: *mut CFTypeRef,
         ) -> i32;
+    }
+
+    #[link(name = "objc")]
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const std::ffi::c_char) -> *mut c_void;
+        fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+        fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSPoint {
+        x: f64,
+        y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSSize {
+        width: f64,
+        height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSRect {
+        origin: NSPoint,
+        size: NSSize,
+    }
+
+    unsafe fn cls(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { objc_getClass(name.as_ptr()) }
+    }
+
+    unsafe fn sel(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+
+    /// Extracts a 32x32 PNG data URL for any `.app` bundle in-process via `NSWorkspace.sharedWorkspace.iconForFile:`.
+    fn nsworkspace_icon_data_url(app_path: &str) -> Option<String> {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let res = (|| -> Option<String> {
+                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg1: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_cg: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *mut NSRect,
+                    *mut c_void,
+                    *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let msg_png: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    usize,
+                    *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let msg_len: unsafe extern "C" fn(*mut c_void, *mut c_void) -> usize =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *const u8 =
+                    std::mem::transmute(objc_msgSend as *const ());
+
+                let ws_cls = cls(c"NSWorkspace");
+                if ws_cls.is_null() {
+                    return None;
+                }
+                let ws = msg0(ws_cls, sel(c"sharedWorkspace"));
+                if ws.is_null() {
+                    return None;
+                }
+                let cf_path = CFString::new(app_path);
+                let ns_img = msg1(ws, sel(c"iconForFile:"), cf_path.as_concrete_TypeRef() as *mut c_void);
+                if ns_img.is_null() {
+                    return None;
+                }
+                let mut rect = NSRect {
+                    origin: NSPoint { x: 0.0, y: 0.0 },
+                    size: NSSize { width: 32.0, height: 32.0 },
+                };
+                let cg_img = msg_cg(
+                    ns_img,
+                    sel(c"CGImageForProposedRect:context:hints:"),
+                    &mut rect,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                if cg_img.is_null() {
+                    return None;
+                }
+                let rep_cls = cls(c"NSBitmapImageRep");
+                let rep_alloc = msg0(rep_cls, sel(c"alloc"));
+                if rep_alloc.is_null() {
+                    return None;
+                }
+                let rep = msg1(rep_alloc, sel(c"initWithCGImage:"), cg_img);
+                if rep.is_null() {
+                    return None;
+                }
+                let dict_cls = cls(c"NSDictionary");
+                let empty_dict = msg0(dict_cls, sel(c"dictionary"));
+                // NSBitmapImageFileTypePNG = 4
+                let data = msg_png(
+                    rep,
+                    sel(c"representationUsingType:properties:"),
+                    4,
+                    empty_dict,
+                );
+                if data.is_null() {
+                    return None;
+                }
+                let len = msg_len(data, sel(c"length"));
+                let ptr = msg_bytes(data, sel(c"bytes"));
+                if len == 0 || ptr.is_null() {
+                    return None;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                Some(format!("data:image/png;base64,{}", base64_encode(slice)))
+            })();
+            objc_autoreleasePoolPop(pool);
+            res
+        }
+    }
+
+    /// Reads the frontmost application's localized name in-process via `NSWorkspace.sharedWorkspace.frontmostApplication.localizedName`.
+    fn nsworkspace_frontmost_app() -> Option<String> {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let res = (|| -> Option<String> {
+                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let ws_cls = cls(c"NSWorkspace");
+                if ws_cls.is_null() {
+                    return None;
+                }
+                let ws = msg0(ws_cls, sel(c"sharedWorkspace"));
+                if ws.is_null() {
+                    return None;
+                }
+                let front = msg0(ws, sel(c"frontmostApplication"));
+                if front.is_null() {
+                    return None;
+                }
+                let ns_name = msg0(front, sel(c"localizedName"));
+                if ns_name.is_null() {
+                    return None;
+                }
+                let cf_str = CFString::wrap_under_get_rule(ns_name as CFStringRef);
+                let name = cf_str.to_string().trim().to_string();
+                if name.is_empty() {
+                    None
+                } else {
+                    Some(name)
+                }
+            })();
+            objc_autoreleasePoolPop(pool);
+            res
+        }
     }
 
     struct Element(CFType);
@@ -463,8 +658,12 @@ mod imp {
         if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return cached;
         }
-        let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
-        let url = icns.as_deref().and_then(convert_icns_to_data_url);
+        // Fast in-process extraction via NSWorkspace (handles .icns, Assets.car, and bundle icons in <1ms),
+        // with PlistBuddy + sips as a fallback.
+        let url = nsworkspace_icon_data_url(bundle_path).or_else(|| {
+            let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
+            icns.as_deref().and_then(convert_icns_to_data_url)
+        });
         icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
         url
     }
@@ -548,8 +747,10 @@ mod imp {
         url
     }
 
-    /// Returns the display name of the current frontmost application (fast single call to `lsappinfo`).
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
+        if let Some(name) = nsworkspace_frontmost_app() {
+            return Some(name);
+        }
         let front_out = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
         let asn = String::from_utf8_lossy(&front_out.stdout).trim().to_string();
         if asn.is_empty() || !asn.starts_with("ASN:") {
@@ -618,17 +819,32 @@ mod imp {
 mod imp {
     use super::*;
     use std::collections::HashSet;
+    use std::thread;
+    use std::time::Duration;
+
+    use crate::config::MENU_DEPTH_MAX;
     use windows::core::{BOOL, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded, IUIAutomation,
+        IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
+        IUIAutomationExpandCollapsePattern, TreeScope_Children, TreeScope_Subtree,
+        UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_MenuBarControlTypeId,
+        UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_SeparatorControlTypeId,
     };
-
-    const NOT_YET: &str = "この OS ではまだ一覧から選べません";
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuState, GetMenuStringW,
+        GetSubMenu, GetWindowThreadProcessId, IsWindowVisible, HMENU, MF_BYPOSITION, MF_DISABLED,
+        MF_GRAYED, MF_SEPARATOR,
+    };
 
     fn app_name_for_pid(pid: u32) -> Option<String> {
         if pid == 0 {
@@ -646,7 +862,7 @@ mod imp {
         app_name_from_path(&full)
     }
 
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.0.is_null() {
             return None;
@@ -656,6 +872,34 @@ mod imp {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
         }
         app_name_for_pid(pid)
+    }
+
+    fn visible_windows_for_pid(target_pid: u32) -> Vec<HWND> {
+        struct Ctx {
+            target_pid: u32,
+            hwnds: Vec<HWND>,
+        }
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                return BOOL(1);
+            }
+            let mut pid: u32 = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+            if pid == ctx.target_pid {
+                ctx.hwnds.push(hwnd);
+            }
+            BOOL(1)
+        }
+        let mut ctx = Ctx {
+            target_pid,
+            hwnds: Vec::new(),
+        };
+        let lparam = LPARAM(&mut ctx as *mut Ctx as isize);
+        let _ = unsafe { EnumWindows(Some(enum_cb), lparam) };
+        ctx.hwnds
     }
 
     pub fn running_apps() -> Result<Vec<AppInfo>, String> {
@@ -702,8 +946,260 @@ mod imp {
         None
     }
 
-    pub fn app_menus(_pid: i32) -> Result<Vec<MenuNode>, String> {
-        Err(NOT_YET.into())
+    /// 1. Fast non-intrusive Win32 `HMENU` reader (works for standard Win32 menu bars without opening popups).
+    fn read_win32_hmenu(hmenu: HMENU, depth: usize) -> Vec<MenuNode> {
+        if hmenu.0.is_null() || depth > MENU_DEPTH_MAX {
+            return vec![];
+        }
+        let count = unsafe { GetMenuItemCount(Some(hmenu)) };
+        if count <= 0 {
+            return vec![];
+        }
+        let mut nodes = Vec::new();
+        for i in 0..count {
+            let pos = i as u32;
+            let state = unsafe { GetMenuState(hmenu, pos, MF_BYPOSITION) };
+            if state == u32::MAX || (state & MF_SEPARATOR.0) != 0 {
+                continue;
+            }
+            let mut buf = [0u16; 256];
+            let len = unsafe { GetMenuStringW(hmenu, pos, Some(&mut buf), MF_BYPOSITION) };
+            if len <= 0 {
+                continue;
+            }
+            let raw_title = String::from_utf16_lossy(&buf[..len as usize]);
+            let title = clean_win_menu_title(&raw_title);
+            if title.is_empty() {
+                continue;
+            }
+            let enabled = (state & (MF_DISABLED.0 | MF_GRAYED.0)) == 0;
+            let children = if depth < MENU_DEPTH_MAX {
+                let sub = unsafe { GetSubMenu(hmenu, i) };
+                if !sub.0.is_null() {
+                    read_win32_hmenu(sub, depth + 1)
+                } else {
+                    vec![]
+                }
+            } else {
+                vec![]
+            };
+            nodes.push(MenuNode {
+                title,
+                enabled,
+                children,
+            });
+        }
+        nodes
+    }
+
+    // ---- 2. UI Automation menu reader (for Qt / WPF / WinUI / custom menu bars) ----
+
+    fn collect_elements(arr: IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
+        let count = unsafe { arr.Length() }.unwrap_or(0);
+        let mut out = Vec::with_capacity(count.max(0) as usize);
+        for i in 0..count {
+            if let Ok(el) = unsafe { arr.GetElement(i) } {
+                out.push(el);
+            }
+        }
+        out
+    }
+
+    fn control_type_condition(
+        uia: &IUIAutomation,
+        control_type: i32,
+    ) -> Result<IUIAutomationCondition, String> {
+        unsafe {
+            uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))
+        }
+        .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))
+    }
+
+    fn uia_child_menu_items(
+        uia: &IUIAutomation,
+        item: &IUIAutomationElement,
+        menu_cond: &IUIAutomationCondition,
+        item_cond: &IUIAutomationCondition,
+    ) -> Vec<IUIAutomationElement> {
+        // First check if `item` already exposes child MenuItems or a child Menu without expanding.
+        let direct_items = unsafe { item.FindAll(TreeScope_Children, item_cond) }
+            .map(collect_elements)
+            .unwrap_or_default();
+        if !direct_items.is_empty() {
+            return direct_items;
+        }
+        let child_menus = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
+            .map(collect_elements)
+            .unwrap_or_default();
+        let from_child_menu: Vec<IUIAutomationElement> = child_menus
+            .iter()
+            .flat_map(|m| {
+                unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default()
+            })
+            .collect();
+        if !from_child_menu.is_empty() {
+            return from_child_menu;
+        }
+
+        // If the item supports ExpandCollapsePattern, briefly expand it to populate its submenu, then collapse.
+        let Ok(pat) = (unsafe {
+            item.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
+        }) else {
+            return vec![];
+        };
+        let was_collapsed = unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Collapsed);
+        if was_collapsed {
+            if unsafe { pat.Expand() }.is_err() {
+                return vec![];
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+
+        let mut found: Vec<IUIAutomationElement> = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
+            .map(collect_elements)
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|m| {
+                unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default()
+            })
+            .collect();
+
+        if found.is_empty() {
+            if let Ok(root) = unsafe { uia.GetRootElement() } {
+                let popups = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default();
+                if let Some(last_popup) = popups.last() {
+                    found = unsafe { last_popup.FindAll(TreeScope_Children, item_cond) }
+                        .map(collect_elements)
+                        .unwrap_or_default();
+                }
+            }
+        }
+
+        if was_collapsed && unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded) {
+            let _ = unsafe { pat.Collapse() };
+        }
+        found
+    }
+
+    fn read_uia_items(
+        uia: &IUIAutomation,
+        items: Vec<IUIAutomationElement>,
+        menu_cond: &IUIAutomationCondition,
+        item_cond: &IUIAutomationCondition,
+         depth: usize,
+    ) -> Vec<MenuNode> {
+        if depth > MENU_DEPTH_MAX {
+            return vec![];
+        }
+        let mut nodes = Vec::new();
+        for el in items {
+            let ctrl_type = unsafe { el.CurrentControlType() }.map(|c| c.0).unwrap_or(0);
+            if ctrl_type == UIA_SeparatorControlTypeId.0 {
+                continue;
+            }
+            let raw_name = unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
+            let title = clean_win_menu_title(&raw_name);
+            if title.is_empty() {
+                continue;
+            }
+            if depth == 1 && (title.eq_ignore_ascii_case("system") || title == "システム") {
+                continue;
+            }
+            let enabled = unsafe { el.CurrentIsEnabled() }.map(|b| b.as_bool()).unwrap_or(true);
+            let children = if depth < MENU_DEPTH_MAX {
+                let sub = uia_child_menu_items(uia, &el, menu_cond, item_cond);
+                if sub.is_empty() {
+                    vec![]
+                } else {
+                    read_uia_items(uia, sub, menu_cond, item_cond, depth + 1)
+                }
+            } else {
+                vec![]
+            };
+            nodes.push(MenuNode {
+                title,
+                enabled,
+                children,
+            });
+        }
+        nodes
+    }
+
+    fn read_uia_menubar_for_hwnd(uia: &IUIAutomation, hwnd: HWND) -> Result<Vec<MenuNode>, String> {
+        let window = unsafe { uia.ElementFromHandle(hwnd) }
+            .map_err(|e| format!("ウィンドウを読み取れませんでした ({e})"))?;
+        let bar_cond = control_type_condition(uia, UIA_MenuBarControlTypeId.0)?;
+        let menu_cond = control_type_condition(uia, UIA_MenuControlTypeId.0)?;
+        let item_cond = control_type_condition(uia, UIA_MenuItemControlTypeId.0)?;
+
+        let bars = unsafe { window.FindAll(TreeScope_Subtree, &bar_cond) }
+            .map(collect_elements)
+            .unwrap_or_default();
+        if bars.is_empty() {
+            return Ok(vec![]);
+        }
+        let top_items: Vec<IUIAutomationElement> = bars
+            .iter()
+            .filter(|b| {
+                let name = unsafe { b.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
+                !name.eq_ignore_ascii_case("system") && name != "システム"
+            })
+            .flat_map(|b| {
+                unsafe { b.FindAll(TreeScope_Children, &item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default()
+            })
+            .collect();
+        Ok(read_uia_items(uia, top_items, &menu_cond, &item_cond, 1))
+    }
+
+    pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
+        if pid <= 0 {
+            return Err("アプリが指定されていません".into());
+        }
+        let hwnds = visible_windows_for_pid(pid as u32);
+        if hwnds.is_empty() {
+            return Err("このアプリのウィンドウが見つかりません (アプリが起動しているか確かめてください)".into());
+        }
+
+        // 1. Try standard Win32 HMENU first on each visible top-level window of the process.
+        for &hwnd in &hwnds {
+            let hmenu = unsafe { GetMenu(hwnd) };
+            if !hmenu.0.is_null() {
+                let raw = read_win32_hmenu(hmenu, 1);
+                let cleaned = clean_menu_tree(raw, 1, MENU_DEPTH_MAX);
+                if !cleaned.is_empty() {
+                    return Ok(cleaned);
+                }
+            }
+        }
+
+        // 2. Fall back to UI Automation for modern / custom menu bars (Qt, WPF, WinUI, etc.).
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let uia: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                .map_err(|e| format!("UI Automation を初期化できませんでした ({e})"))?;
+
+        for &hwnd in &hwnds {
+            if let Ok(raw) = read_uia_menubar_for_hwnd(&uia, hwnd) {
+                let cleaned = clean_menu_tree(raw, 1, MENU_DEPTH_MAX);
+                if !cleaned.is_empty() {
+                    return Ok(cleaned);
+                }
+            }
+        }
+
+        Err("このアプリのメニューバーが見つかりません".into())
     }
 }
 
@@ -713,7 +1209,7 @@ mod imp {
 
     const NOT_YET: &str = "この OS ではまだ一覧から選べません";
 
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
         None
     }
 
@@ -730,7 +1226,27 @@ mod imp {
     }
 }
 
-pub use imp::{app_icon, app_menus, frontmost_app, running_apps};
+pub use imp::{app_icon, app_menus, running_apps};
+
+/// Returns the display name of the current frontmost application, cached for 150 ms so rapid
+/// knob turns or chorded presses do not query the OS on every detent.
+pub fn frontmost_app() -> Option<String> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>,
+    > = std::sync::OnceLock::new();
+    const TTL: std::time::Duration = std::time::Duration::from_millis(150);
+
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let now = std::time::Instant::now();
+    if let Some((at, ref cached)) = *cache.lock().unwrap_or_else(|p| p.into_inner()) {
+        if now.saturating_duration_since(at) < TTL {
+            return cached.clone();
+        }
+    }
+    let fresh = imp::query_frontmost_app();
+    *cache.lock().unwrap_or_else(|p| p.into_inner()) = Some((now, fresh.clone()));
+    fresh
+}
 
 #[cfg(test)]
 mod tests {
@@ -831,5 +1347,30 @@ mod tests {
             parse_lsappinfo_front_name("\"LSDisplayName\"=\"Finder\"\n"),
             Some("Finder".into())
         );
+        assert_eq!(clean_win_menu_title("ファイル(&F)"), "ファイル");
+        assert_eq!(clean_win_menu_title("新規レイヤー（&N）...\tCtrl+Shift+N"), "新規レイヤー...");
+        assert_eq!(clean_win_menu_title("&Save && Exit"), "Save & Exit");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nsworkspace_extracts_icons_and_frontmost_app_in_process() {
+        let t0 = std::time::Instant::now();
+        let finder_icon = app_icon("Finder");
+        let csp_icon = app_icon("CLIP STUDIO PAINT");
+        let ps_icon = app_icon("Adobe Photoshop 2026");
+        let front = frontmost_app();
+        println!(
+            "NSWorkspace icon & frontmost in {:?}: front={:?}, finder={}, csp={}, ps={}",
+            t0.elapsed(),
+            front,
+            finder_icon.as_deref().map(str::len).unwrap_or(0),
+            csp_icon.as_deref().map(str::len).unwrap_or(0),
+            ps_icon.as_deref().map(str::len).unwrap_or(0),
+        );
+        assert!(finder_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(csp_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(ps_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(front.is_some());
     }
 }

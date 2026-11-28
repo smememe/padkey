@@ -9,11 +9,14 @@
 </head>
 <body>
   <header class="appbar">
-    <button id="list-toggle" class="icon-btn list-toggle" aria-label="割り当ての一覧" title="割り当ての一覧" aria-pressed="false" aria-controls="list-pane"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect class="sb-fill" x="4" y="5" width="5.5" height="14" rx="1"/><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h3.5V6H5zm5.5 0v12H19V6h-8.5z"/></svg></button>
+    <div class="appbar-lead">
+      <button id="list-toggle" class="icon-btn list-toggle" aria-label="割り当ての一覧" title="割り当ての一覧" aria-pressed="false" aria-controls="list-pane"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect class="sb-fill" x="4" y="5" width="5.5" height="14" rx="1"/><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h3.5V6H5zm5.5 0v12H19V6h-8.5z"/></svg></button>
+    </div>
     <nav id="device-tabs" class="segmented" aria-label="機器"></nav>
     <button id="add-device" class="icon-btn" aria-label="機器を追加" title="機器を追加" aria-haspopup="menu"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
     <button id="profile-btn" class="dropdown" aria-haspopup="menu"><img id="profile-icon" class="app-icon" alt="" hidden><span id="profile-name">共通プロファイル</span><svg class="caret" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg></button>
     <span class="spacer"></span>
+    <button id="settings-btn" class="icon-btn settings-toggle" aria-label="設定" title="設定 (⌘,)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
   </header>
 
   <div class="workspace" id="workspace">
@@ -28,14 +31,18 @@
         <button class="act btn-tonal">登録する</button>
         <button class="cancel btn-text">やめる</button>
       </div>
-      <div id="offline" class="offline" hidden>この機器はつながっていません</div>
+      <div class="stage-bar">
+        <div id="offline" class="offline" hidden>この機器はつながっていません</div>
+        <span class="spacer"></span>
+        <button id="swap-mode-btn" class="btn-tonal small-btn swap-mode-btn" type="button" aria-pressed="false" title="オンの間、図のボタンをドラッグしてアクション設定を入れ替えられます">アクション設定を入れ替え</button>
+      </div>
       <div id="board" class="board"></div>
     </main>
 
     <aside class="pane inspector">
       <h2 class="pane-title">割り当て</h2>
       <div id="inspector" class="insp"></div>
-      <details class="logbox">
+      <details id="logbox" class="logbox" hidden>
         <summary class="pane-title">受信ログ</summary>
         <ul id="log" class="log"></ul>
       </details>
@@ -50,6 +57,76 @@
       <div class="modal-actions">
         <button id="perm-later" class="btn-text">あとで</button>
         <button id="perm-allow" class="btn-filled">許可する</button>
+      </div>
+    </div>
+  </div>
+  <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <div class="modal settings-modal">
+      <div class="modal-head">
+        <h2 id="settings-title" class="modal-title">設定</h2>
+        <button id="settings-close" class="icon-small" aria-label="閉じる" title="閉じる"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+      </div>
+
+      <section class="settings-section">
+        <label class="check settings-check">
+          <input id="settings-autostart" type="checkbox" />
+          <span>ログイン時に起動</span>
+        </label>
+        <label id="settings-dock-row" class="check settings-check">
+          <input id="settings-show-dock" type="checkbox" />
+          <span>Dock にも表示する</span>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-row settings-inline">
+          <label for="long-press-sec" class="settings-label">長押しの判定時間</label>
+          <div class="settings-num-group">
+            <input id="long-press-sec" class="text-input num settings-num" type="number" min="0.15" max="2.0" step="0.05" value="0.3" />
+            <span class="unit">秒</span>
+            <button id="long-press-reset" type="button" class="btn-text small-btn">標準 (0.3秒)</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <label class="check settings-check">
+          <input id="settings-show-log" type="checkbox" />
+          <span>受信ログを表示する</span>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-label">全ての設定のバックアップ</div>
+        <div class="settings-btn-row">
+          <button id="settings-export" type="button" class="btn-tonal small-btn">設定を書き出す…</button>
+          <button id="settings-import" type="button" class="btn-tonal small-btn">設定を読み込む…</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-row">
+          <span id="settings-version" class="settings-version">PadKey v0.1.0</span>
+          <button id="settings-check-update" type="button" class="btn-tonal small-btn">アップデートを確認</button>
+        </div>
+        <div id="settings-update-status" class="settings-update-status" hidden></div>
+      </section>
+
+      <div class="modal-actions">
+        <button id="settings-done" type="button" class="btn-filled">完了</button>
+      </div>
+    </div>
+  </div>
+  <div id="rename-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rename-title" hidden>
+    <div class="modal rename-modal">
+      <h2 id="rename-title" class="modal-title">機器の名前を変更</h2>
+      <label class="field">
+        <span class="field-label">機器の名前</span>
+        <input id="rename-input" type="text" maxlength="40" />
+      </label>
+      <div class="modal-actions">
+        <button id="rename-cancel" type="button" class="btn-text">キャンセル</button>
+        <button id="rename-ok" type="button" class="btn-filled">変更する</button>
       </div>
     </div>
   </div>

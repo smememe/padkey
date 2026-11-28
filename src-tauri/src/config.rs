@@ -343,8 +343,8 @@ impl Config {
     }
 
     /// Resolves the effective binding for `key` when `active_profile_id` is in front:
-    /// if the app profile defines `key`, merges its `press` / `long_press` over the common profile
-    /// (or falls back to the common profile when `key` is not in the app profile).
+    /// if the app-specific profile defines a non-empty binding for `key`, replaces the control's
+    /// binding with it; otherwise falls back to the common profile (`common`).
     pub fn effective_binding(&self, active_profile_id: &str, key: &str) -> Option<Binding> {
         let common = self.profile(COMMON_PROFILE).and_then(|p| p.bindings.get(key));
         if active_profile_id == COMMON_PROFILE {
@@ -405,7 +405,7 @@ fn app_matches(profile_target: &str, normalized_front: &str) -> bool {
 pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
     for l in [&b.label, &b.long_label].into_iter().flatten() {
         if l.chars().count() > LABEL_MAX {
-            return Err(format!("{key}: タイトルは {LABEL_MAX} 文字までです"));
+            return Err(format!("{key}: 表示名は {LABEL_MAX} 文字までです"));
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");

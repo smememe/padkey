@@ -24,6 +24,7 @@ const TRAY_EXPORT_CONFIG: &str = "tray_export_config";
 const TRAY_IMPORT_CONFIG: &str = "tray_import_config";
 const MENU_EXPORT_PROFILES: &str = "export_profiles";
 const MENU_IMPORT_PROFILES: &str = "import_profiles";
+const MENU_TOGGLE_LOG: &str = "toggle_log";
 const TRAY_OPEN: &str = "tray_open";
 const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
@@ -92,6 +93,180 @@ fn set_profiles(shared: State<'_, Arc<Shared>>, profiles: Vec<Profile>) -> Resul
 #[tauri::command]
 fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result<Config, String> {
     shared.set_devices(devices)
+}
+
+const RELEASES_API_URL: &str = "https://api.github.com/repos/smememe/padkey/releases/latest";
+const RELEASES_PAGE_PREFIX: &str = "https://github.com/smememe/padkey";
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppSettings {
+    autostart: bool,
+    show_in_dock: bool,
+    is_macos: bool,
+    version: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current: String,
+    latest: Option<String>,
+    has_update: bool,
+    url: String,
+}
+
+fn parse_semver(tag: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = tag.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next().unwrap_or(trimmed);
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    Some((major, minor, patch))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(c), Some(l)) => l > c,
+        _ => false,
+    }
+}
+
+fn fetch_latest_release() -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let output = std::process::Command::new(curl)
+        .args([
+            "-sS",
+            "-L",
+            "--max-time",
+            "8",
+            "-w",
+            "\n%{http_code}",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            &format!("User-Agent: PadKey/{current}"),
+            RELEASES_API_URL,
+        ])
+        .output()
+        .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
+
+    if !output.status.success() {
+        return Err("GitHub に接続できませんでした (ネットワーク接続を確かめてください)".into());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
+    let status = status_str.trim().parse::<u16>().unwrap_or(0);
+    if status == 404 {
+        return Ok(UpdateInfo {
+            current,
+            latest: None,
+            has_update: false,
+            url: format!("{RELEASES_PAGE_PREFIX}/releases"),
+        });
+    }
+    if status < 200 || status >= 300 {
+        return Err(format!("アップデートを確認できませんでした (HTTP {status})"));
+    }
+    let json: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| format!("リリース情報の形式が正しくありません: {e}"))?;
+    let tag = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("最新のバージョン番号を読み取れませんでした")?;
+    let html_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with(RELEASES_PAGE_PREFIX))
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{RELEASES_PAGE_PREFIX}/releases"));
+    let has_update = is_newer_version(&current, tag);
+    Ok(UpdateInfo {
+        current,
+        latest: Some(tag.to_string()),
+        has_update,
+        url: html_url,
+    })
+}
+
+#[tauri::command]
+async fn check_update() -> Result<UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(fetch_latest_release)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_release_url(url: String) -> Result<(), String> {
+    if !url.starts_with(RELEASES_PAGE_PREFIX) {
+        return Err("許可されていない URL です".into());
+    }
+    sender::open_target(&url)
+}
+
+#[tauri::command]
+fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> AppSettings {
+    use tauri_plugin_autostart::ManagerExt;
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let show_in_dock = shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.show_in_dock;
+    AppSettings {
+        autostart,
+        show_in_dock,
+        is_macos: cfg!(target_os = "macos"),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let res = if on { manager.enable() } else { manager.disable() };
+    if let Err(e) = res {
+        let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
+        eprintln!("PadKey: {msg}");
+        return Err(msg);
+    }
+    let next_enabled = manager.is_enabled().unwrap_or(on);
+    if let Some(item) = app.try_state::<AutostartMenuItem>() {
+        let _ = item.0.set_checked(next_enabled);
+    }
+    Ok(next_enabled)
+}
+
+#[tauri::command]
+fn set_show_in_dock(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+    on: bool,
+) -> Result<Config, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let next = shared.set_show_in_dock(on)?;
+        apply_dock_policy(&app, next.show_in_dock);
+        if next.show_in_dock {
+            if let Some(w) = app.get_webview_window("main") {
+                if w.is_visible().unwrap_or(false) {
+                    show_main_window(&app);
+                }
+            }
+        }
+        Ok(next)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, on);
+        Ok(shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.clone())
+    }
+}
+
+#[tauri::command]
+fn set_long_press_ms(shared: State<'_, Arc<Shared>>, ms: u32) -> Result<Config, String> {
+    shared.set_long_press_ms(ms)
 }
 
 /// Lets the user choose an application from the Applications / Program Files folder for an app-specific profile.
@@ -464,6 +639,7 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
     let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
     let export_prof_item = MenuItem::with_id(handle, MENU_EXPORT_PROFILES, "すべてのプロファイルを書き出す…", true, None::<&str>)?;
     let import_prof_item = MenuItem::with_id(handle, MENU_IMPORT_PROFILES, "プロファイルを読み込む…", true, None::<&str>)?;
+    let toggle_log_item = MenuItem::with_id(handle, MENU_TOGGLE_LOG, "受信ログを表示 / 隠す", true, Some("CmdOrCtrl+L"))?;
 
     let menu = Menu::default(handle)?;
     // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
@@ -473,6 +649,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
             let text = sub.text().unwrap_or_default();
             if text == "File" || text == "ファイル" {
                 let _ = sub.set_text("ファイル");
+                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                sub.insert(&toggle_log_item, 0)?;
                 sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
                 sub.insert(&import_prof_item, 0)?;
                 sub.insert(&export_prof_item, 0)?;
@@ -497,6 +675,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                 &export_prof_item,
                 &import_prof_item,
                 &PredefinedMenuItem::separator(handle)?,
+                &toggle_log_item,
+                &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::close_window(handle, None)?,
             ],
         )?;
@@ -511,6 +691,8 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
                 &PredefinedMenuItem::separator(handle)?,
                 &export_prof_item,
                 &import_prof_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &toggle_log_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &PredefinedMenuItem::quit(handle, None)?,
             ],
@@ -710,6 +892,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             app.exit(0);
             return;
         }
+        MENU_TOGGLE_LOG => {
+            show_main_window(app);
+            let _ = app.emit("toggle-log", ());
+            return;
+        }
         MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG | MENU_EXPORT_PROFILES
         | MENU_IMPORT_PROFILES => {}
         _ => return,
@@ -851,6 +1038,12 @@ pub fn run() {
             set_binding,
             set_profiles,
             set_devices,
+            get_app_settings,
+            set_autostart,
+            set_show_in_dock,
+            set_long_press_ms,
+            check_update,
+            open_release_url,
             accessibility,
             mouse_position,
             try_action,
@@ -910,6 +1103,10 @@ mod tests {
         assert_eq!(parsed, bundle);
         // 2026-11-28 00:00:00 JST = 1795791600 Unix seconds
         assert_eq!(format_date_yyyymmdd(1_795_791_600), "20261128");
+        assert!(is_newer_version("0.1.0", "v0.2.0"));
+        assert!(is_newer_version("0.1.0", "1.0.0"));
+        assert!(!is_newer_version("0.1.0", "v0.1.0"));
+        assert!(!is_newer_version("1.2.0", "v1.1.9"));
     }
 
     #[test]
