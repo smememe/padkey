@@ -15,7 +15,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
-use config::{Binding, Config, Instance};
+use config::{Binding, Config, Instance, Profile};
 use runtime::{Runtime, Shared};
 
 const MENU_EXPORT_CONFIG: &str = "export_config";
@@ -65,13 +65,49 @@ fn get_config(shared: State<'_, Arc<Shared>>, problem: State<'_, LoadProblem>) -
 }
 
 #[tauri::command]
-fn set_binding(shared: State<'_, Arc<Shared>>, key: String, binding: Option<Binding>) -> Result<Config, String> {
-    shared.set_binding(key, binding)
+fn set_binding(
+    shared: State<'_, Arc<Shared>>,
+    profile: Option<String>,
+    key: String,
+    binding: Option<Binding>,
+) -> Result<Config, String> {
+    shared.set_binding(profile, key, binding)
+}
+
+#[tauri::command]
+fn set_profiles(shared: State<'_, Arc<Shared>>, profiles: Vec<Profile>) -> Result<Config, String> {
+    shared.set_profiles(profiles)
 }
 
 #[tauri::command]
 fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result<Config, String> {
     shared.set_devices(devices)
+}
+
+/// Lets the user choose an application from the Applications / Program Files folder for an app-specific profile.
+#[tauri::command]
+async fn pick_app(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let dir = if cfg!(target_os = "macos") {
+        "/Applications"
+    } else if cfg!(target_os = "windows") {
+        r"C:\Program Files"
+    } else {
+        ""
+    };
+    let mut dialog = app.dialog().file().set_title("プロファイルを作るアプリを選ぶ");
+    if !dir.is_empty() {
+        dialog = dialog.set_directory(dir);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dialog = dialog.add_filter("アプリケーション", &["exe"]);
+    }
+    let path = dialog
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())?;
+    menus::app_name_from_path(&path)
 }
 
 /// Lets the user choose an application or file for an "open" action. None when cancelled.
@@ -487,11 +523,13 @@ pub fn run() {
             midi_ports,
             get_config,
             set_binding,
+            set_profiles,
             set_devices,
             accessibility,
             mouse_position,
             try_action,
             pick_path,
+            pick_app,
             export_config,
             import_config,
             running_apps,

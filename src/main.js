@@ -16,13 +16,15 @@ const KIND_NAMES = { button: 'ボタン', knob: 'ノブ', key: '鍵盤', pad: '�
 
 const backend = tauri ? {
   getConfig: () => tauri.core.invoke('get_config'),
-  setBinding: (key, binding) => tauri.core.invoke('set_binding', { key, binding }),
+  setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
+  setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
   tryAction: (action, delayMs) => { remindPermissionIfNeeded(); return tauri.core.invoke('try_action', { action, delayMs }); },
   pickPath: () => tauri.core.invoke('pick_path'),
+  pickApp: () => tauri.core.invoke('pick_app'),
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
   runningApps: () => tauri.core.invoke('running_apps'),
@@ -34,32 +36,46 @@ const backend = tauri ? {
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
   const config = {
     format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
-    profiles: [{ id: 'common', name: '共通プロファイル', bindings: demo ? {
-      'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
-      'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
-      'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
-      'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
-      'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
-      'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
-      'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
-      'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
-      'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
-      'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
-    } : {} }],
+    profiles: [
+      { id: 'common', name: '共通プロファイル', bindings: demo ? {
+        'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
+        'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
+        'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
+        'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
+        'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
+        'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
+        'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
+        'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
+        'fm1/knob.KNOB1:ccw': { label: '縮小', press: k('Minus', ['cmd']) },
+        'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
+      } : {} },
+      ...(demo ? [{
+        id: 'app:clip-studio-paint',
+        name: 'CLIP STUDIO PAINT',
+        app: 'CLIP STUDIO PAINT',
+        bindings: {
+          'fm1/key.53': { label: 'Gペン', press: k('KeyP') },
+          'fm1/btn.SEL': { label: '左右反転', press: { type: 'menu', path: ['表示', '回転・反転', '左右反転'] } },
+        },
+      }] : []),
+    ],
   };
   return {
     getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null }),
-    setBinding: async (key, binding) => {
-      const b = config.profiles[0].bindings;
+    setBinding: async (key, binding, profileId = 'common') => {
+      const p = config.profiles.find(x => x.id === profileId) ?? config.profiles[0];
+      const b = p.bindings;
       if (binding) b[key] = binding; else delete b[key];
       return structuredClone(config);
     },
+    setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => [],
     mousePosition: async () => [640, 400],
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
+    pickApp: async () => 'Safari',
     runningApps: async () => [
       { pid: 101, name: 'CLIP STUDIO PAINT' },
       { pid: 102, name: 'Adobe Photoshop 2026' },
@@ -139,23 +155,31 @@ const $ = sel => document.querySelector(sel);
 const isModelPort = (layout, name) => name.toLowerCase().includes(layout.match.port.toLowerCase());
 const instances = () => state.config?.devices ?? [];
 const shown = () => instances().find(i => i.id === state.shownId) ?? null;
-const profile = () => state.config.profiles.find(p => p.id === state.profile);
-const bindingOf = key => profile()?.bindings[key] ?? null;
+const profiles = () => state.config?.profiles ?? [];
+const profile = () => profiles().find(p => p.id === state.profile) ?? profiles()[0];
+const commonProfile = () => profiles().find(p => p.id === 'common') ?? profiles()[0];
+const isCommonProfile = () => state.profile === 'common';
+/** Direct binding on the currently edited profile (without fallback). */
+const ownBindingOf = key => profile()?.bindings[key] ?? null;
+/** Binding on the common profile (when viewing an app-specific profile). */
+const commonBindingOf = key => (isCommonProfile() ? null : commonProfile()?.bindings[key] ?? null);
+/** Effective binding for display: own binding if set, otherwise inherited from common. */
+const bindingOf = key => ownBindingOf(key) ?? commonBindingOf(key) ?? null;
+const isInherited = key => !isCommonProfile() && !ownBindingOf(key) && !!commonBindingOf(key);
 
-/** Text written on a control for a binding key: string for tap-only, {tap, long} when long-press is set, or null. */
+/** Text written on a control for a binding key: string for tap-only, {tap, long, inherited} when long-press or inherited, or null. */
 function displayText(key) {
   const b = bindingOf(key);
   if (!b) return null;
+  const inherited = isInherited(key);
   const tap = b.press ? (b.label || actionText(b.press)) : (b.label && !b.longPress ? b.label : null);
   const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
   if (!tap && !long) return null;
-  if (!long) return tap;
-  return { tap, long };
+  if (!long && !inherited) return tap;
+  return { tap, long, inherited };
 }
 
 // ---------- menus and messages ----------
-
-const PROFILES = [{ id: 'common', name: '共通プロファイル' }];
 
 /** A Material 3 style menu under `anchor`. items: {label, action, checked, disabled} or {divider}. */
 function openMenu(anchor, items) {
@@ -196,6 +220,11 @@ function toast(message) {
 // ---------- rendering ----------
 
 function refresh() {
+  if (!profiles().some(p => p.id === state.profile)) {
+    state.profile = 'common';
+  }
+  const curProf = profile();
+  if (curProf) $('#profile-name').textContent = curProf.name;
   state.index = buildIndex(instances(), state.layouts);
   state.connected = connectedInstances(instances(), state.layouts, state.ports);
   const current = shown();
@@ -264,13 +293,15 @@ function listRows(inst, layout) {
     if (c.inactive) continue;
     const keys = c.kind === 'knob' ? [[':cw', ' ↻'], [':ccw', ' ↺']] : [['', '']];
     for (const [suffix, arrow] of keys) {
-      const b = bindingOf(`${inst.id}/${c.id}${suffix}`);
+      const fullKey = `${inst.id}/${c.id}${suffix}`;
+      const b = bindingOf(fullKey);
       if (!b) continue;
+      const inherited = isInherited(fullKey);
       const name = (c.label ?? c.id) + arrow;
       const hasTap = !!(b.press || b.label);
-      if (hasTap) rows.push({ control: c, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false });
+      if (hasTap) rows.push({ control: c, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
-      if (b.longPress) rows.push({ control: c, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name });
+      if (b.longPress) rows.push({ control: c, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
     }
   }
   return rows;
@@ -294,6 +325,7 @@ function renderList() {
     const li = document.createElement('li');
     li.dataset.control = r.control.id;
     if (r.long) li.classList.add('long');
+    if (r.inherited) li.classList.add('inherited');
     li.style.setProperty('--g', `var(--g-${r.control.kind === 'pad' ? 'button' : r.control.kind})`);
     const name = document.createElement('span');
     name.className = 'al-name';
@@ -307,7 +339,8 @@ function renderList() {
       sum.textContent = r.sum;
       what.append(sum);
     }
-    li.title = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
+    const baseTitle = `${r.long ? r.parent + ' 長押し' : r.name}: ${[r.title, r.sum].filter(Boolean).join(' / ')}`;
+    li.title = r.inherited ? `${baseTitle} (共通プロファイルから引き継ぎ)` : baseTitle;
     li.append(name, what);
     li.addEventListener('click', () => { if (state.selectedControl !== r.control.id) selectControl(r.control.id); });
     return li;
@@ -421,17 +454,17 @@ function knobSwapButton(cwKey, ccwKey) {
   btn.title = '右に回すと左に回すを入れ替える';
   btn.setAttribute('aria-label', '右に回すと左に回すを入れ替える');
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 3 3 7h3v8h2V7h3L7 3zm10 18 4-4h-3V9h-2v8h-3l4 4z"/></svg>';
-  const cw = bindingOf(cwKey), ccw = bindingOf(ccwKey);
+  const cw = ownBindingOf(cwKey), ccw = ownBindingOf(ccwKey);
   btn.disabled = !cw && !ccw;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     stopRecording();
     try {
-      state.config = await backend.setBinding(cwKey, ccw ?? null);
+      state.config = await backend.setBinding(cwKey, ccw ?? null, state.profile);
       try {
-        state.config = await backend.setBinding(ccwKey, cw ?? null);
+        state.config = await backend.setBinding(ccwKey, cw ?? null, state.profile);
       } catch (e) {
-        state.config = await backend.setBinding(cwKey, cw ?? null); // put the first one back
+        state.config = await backend.setBinding(cwKey, cw ?? null, state.profile); // put the first one back
         throw e;
       }
       for (const k of [cwKey, ccwKey]) for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
@@ -448,15 +481,39 @@ function knobSwapButton(cwKey, ccwKey) {
 
 /** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
 function slotEditor(key, n, isKnob) {
-  const b = bindingOf(key) ?? {};
+  const own = ownBindingOf(key);
+  const inherited = isInherited(key);
+  const b = own ?? (inherited ? commonBindingOf(key) : null) ?? {};
   const card = document.createElement('section');
-  card.className = 'slot';
+  card.className = 'slot' + (inherited ? ' is-inherited' : '');
   const title = n.dir === 'cw' ? '右に回す' : n.dir === 'ccw' ? '左に回す' : null;
   if (title) {
     const h = document.createElement('div');
     h.className = 'slot-title';
     h.textContent = title;
     card.append(h);
+  }
+  if (inherited) {
+    const note = document.createElement('div');
+    note.className = 'inherited-banner';
+    note.textContent = '共通プロファイルから引き継ぎ中 (変更するとこのアプリ専用になります)';
+    card.append(note);
+  } else if (!isCommonProfile() && own && commonBindingOf(key)) {
+    const row = document.createElement('div');
+    row.className = 'override-banner';
+    const txt = document.createElement('span');
+    txt.textContent = 'このアプリ専用の設定';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn-text small-btn override-reset';
+    resetBtn.textContent = '共通に戻す';
+    resetBtn.addEventListener('click', () => {
+      stopRecording();
+      for (const w of ['press', 'longPress']) state.drafts.delete(`${key}|${w}`);
+      save(key, {});
+    });
+    row.append(txt, resetBtn);
+    card.append(row);
   }
 
   card.append(titleField(b.label, v => save(key, { ...b, label: v })));
@@ -565,7 +622,7 @@ async function save(key, binding) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
   const empty = !clean.label && !clean.longLabel && !clean.press && !clean.longPress;
   try {
-    state.config = await backend.setBinding(key, empty ? null : clean);
+    state.config = await backend.setBinding(key, empty ? null : clean, state.profile);
     renderStage();
     renderList();
     renderInspector();
@@ -573,6 +630,131 @@ async function save(key, binding) {
     toast(String(e));
     renderInspector();
   }
+}
+
+// ---------- app-specific profiles (Keyboard Maestro style: running apps list + choose from Applications) ----------
+
+function makeProfileId(appName) {
+  const slug = appName.trim().toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
+  let id = `app:${slug}`;
+  let n = 2;
+  while (profiles().some(p => p.id === id)) {
+    id = `app:${slug}-${n++}`;
+  }
+  return id;
+}
+
+function findProfileByAppName(appName) {
+  const norm = appName.trim().toLowerCase();
+  return profiles().find(p => p.id !== 'common' && ((p.app ?? p.name).trim().toLowerCase() === norm || p.name.trim().toLowerCase() === norm));
+}
+
+async function addOrSwitchAppProfile(appName) {
+  const cleanName = (appName ?? '').trim();
+  if (!cleanName) return;
+  const existing = findProfileByAppName(cleanName);
+  if (existing) {
+    switchProfile(existing.id);
+    return;
+  }
+  const newProf = {
+    id: makeProfileId(cleanName),
+    name: cleanName.slice(0, 40),
+    app: cleanName,
+    bindings: {},
+  };
+  try {
+    state.config = await backend.setProfiles([...profiles(), newProf]);
+    state.profile = newProf.id;
+    state.drafts.clear();
+    log(`プロファイル「${newProf.name}」を追加しました`, 'info');
+    refresh();
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+function switchProfile(profileId) {
+  stopRecording();
+  state.profile = profileId;
+  state.drafts.clear();
+  refresh();
+}
+
+async function deleteCurrentProfile() {
+  if (isCommonProfile()) return;
+  const cur = profile();
+  if (!cur) return;
+  const nextList = profiles().filter(p => p.id !== cur.id);
+  try {
+    state.config = await backend.setProfiles(nextList);
+    state.profile = 'common';
+    state.drafts.clear();
+    log(`プロファイル「${cur.name}」を削除しました`, 'info');
+    refresh();
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+async function openAddAppProfileMenu(anchor) {
+  let running = [];
+  try {
+    running = (await backend.runningApps?.()) ?? [];
+  } catch {
+    running = [];
+  }
+  const items = [];
+  if (running.length) {
+    for (const app of running) {
+      const already = !!findProfileByAppName(app.name);
+      items.push({
+        label: already ? `${app.name} (登録済み)` : app.name,
+        checked: already,
+        action: () => addOrSwitchAppProfile(app.name),
+      });
+    }
+  } else {
+    items.push({ label: '(起動中のアプリを取得できませんでした)', disabled: true });
+  }
+  items.push({ divider: true });
+  items.push({
+    label: 'ほかのアプリを選ぶ…',
+    action: async () => {
+      try {
+        const pickedName = await backend.pickApp?.();
+        if (pickedName) await addOrSwitchAppProfile(pickedName);
+      } catch (e) {
+        toast(String(e));
+      }
+    },
+  });
+  // Force open the menu with the running apps list under the profile button.
+  $('#menu').hidden = true;
+  openMenu(anchor, items);
+}
+
+function openProfileMenu(anchor) {
+  const curProf = profile();
+  const items = [
+    ...profiles().map(p => ({
+      label: p.name,
+      checked: p.id === state.profile,
+      action: () => switchProfile(p.id),
+    })),
+    { divider: true },
+    {
+      label: '＋ アプリ別のプロファイルを追加…',
+      action: () => openAddAppProfileMenu(anchor),
+    },
+  ];
+  if (!isCommonProfile() && curProf) {
+    items.push({
+      label: `「${curProf.name}」のプロファイルを削除`,
+      action: () => deleteCurrentProfile(),
+    });
+  }
+  openMenu(anchor, items);
 }
 
 function permissionCard() {
@@ -772,11 +954,7 @@ async function main() {
   $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
     { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
   ]));
-  $('#profile-btn').addEventListener('click', e => openMenu(e.currentTarget, [
-    ...PROFILES.map(p => ({ label: p.name, checked: p.id === state.profile, action: () => { state.profile = p.id; $('#profile-name').textContent = p.name; } })),
-    { divider: true },
-    { label: 'アプリ別のプロファイル（次の段階で追加）', disabled: true },
-  ]));
+  $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording) {

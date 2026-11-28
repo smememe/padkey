@@ -178,6 +178,42 @@ fn parse_pid_field(trimmed: &str) -> Option<i32> {
     digits.parse::<i32>().ok()
 }
 
+/// Parses `lsappinfo info -only name <front>` output such as `"LSDisplayName"="Finder"`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn parse_lsappinfo_front_name(info_text: &str) -> Option<String> {
+    for line in info_text.lines() {
+        let trimmed = line.trim();
+        for key in ["\"LSDisplayName\"=", "\"CFBundleName\"="] {
+            if let Some(rest) = trimmed.strip_prefix(key) {
+                let unquoted = rest.trim().trim_matches('"').trim();
+                if !unquoted.is_empty() {
+                    return Some(unquoted.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a clean application display name from a chosen path (`/Applications/Safari.app` -> `Safari`,
+/// `C:\Program Files\App\Photoshop.exe` -> `Photoshop`).
+pub fn app_name_from_path(path: &str) -> Option<String> {
+    let trimmed = path.trim().trim_end_matches(['/', '\\']);
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let stem = base
+        .strip_suffix(".app")
+        .or_else(|| base.strip_suffix(".APP"))
+        .or_else(|| base.strip_suffix(".exe"))
+        .or_else(|| base.strip_suffix(".EXE"))
+        .unwrap_or(base)
+        .trim();
+    if stem.is_empty() {
+        None
+    } else {
+        Some(stem.to_string())
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
@@ -278,6 +314,21 @@ mod imp {
         Ok(parse_lsappinfo(&meta_str, &list_str, own_pid))
     }
 
+    /// Returns the display name of the current frontmost application (fast single call to `lsappinfo`).
+    pub fn frontmost_app() -> Option<String> {
+        let front_out = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
+        let asn = String::from_utf8_lossy(&front_out.stdout).trim().to_string();
+        if asn.is_empty() || !asn.starts_with("ASN:") {
+            return None;
+        }
+        let info_out = Command::new("/usr/bin/lsappinfo")
+            .args(["info", "-only", "name", &asn])
+            .output()
+            .ok()?;
+        let info_str = String::from_utf8_lossy(&info_out.stdout);
+        parse_lsappinfo_front_name(&info_str)
+    }
+
     fn read_raw_items(items: Vec<Element>, depth: usize) -> Vec<MenuNode> {
         if depth > MENU_DEPTH_MAX {
             return vec![];
@@ -329,11 +380,104 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::*;
+    use std::collections::HashSet;
+    use windows::core::{BOOL, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    const NOT_YET: &str = "この OS ではまだ一覧から選べません";
+
+    fn app_name_for_pid(pid: u32) -> Option<String> {
+        if pid == 0 {
+            return None;
+        }
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = unsafe {
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+        };
+        let _ = unsafe { CloseHandle(handle) };
+        ok.ok()?;
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        app_name_from_path(&full)
+    }
+
+    pub fn frontmost_app() -> Option<String> {
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        app_name_for_pid(pid)
+    }
+
+    pub fn running_apps() -> Result<Vec<AppInfo>, String> {
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                return BOOL(1);
+            }
+            let mut pid: u32 = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            if pid != 0 {
+                let list = unsafe { &mut *(lparam.0 as *mut Vec<u32>) };
+                list.push(pid);
+            }
+            BOOL(1)
+        }
+
+        let mut pids: Vec<u32> = Vec::new();
+        let lparam = LPARAM(&mut pids as *mut Vec<u32> as isize);
+        let _ = unsafe { EnumWindows(Some(enum_cb), lparam) };
+
+        let own_pid = std::process::id();
+        let mut seen_names = HashSet::new();
+        let mut out = Vec::new();
+        for pid in pids {
+            if pid == own_pid {
+                continue;
+            }
+            if let Some(name) = app_name_for_pid(pid) {
+                let lower = name.to_lowercase();
+                if lower == "padkey" || lower == "applicationframehost" || lower == "textinputhost" {
+                    continue;
+                }
+                if seen_names.insert(lower) {
+                    out.push(AppInfo { pid: pid as i32, name });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn app_menus(_pid: i32) -> Result<Vec<MenuNode>, String> {
+        Err(NOT_YET.into())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod imp {
     use super::*;
 
     const NOT_YET: &str = "この OS ではまだ一覧から選べません";
+
+    pub fn frontmost_app() -> Option<String> {
+        None
+    }
 
     pub fn running_apps() -> Result<Vec<AppInfo>, String> {
         Err(NOT_YET.into())
@@ -344,7 +488,7 @@ mod imp {
     }
 }
 
-pub use imp::{app_menus, running_apps};
+pub use imp::{app_menus, frontmost_app, running_apps};
 
 #[cfg(test)]
 mod tests {
@@ -428,5 +572,21 @@ mod tests {
         let limited = clean_menu_tree(deep, 1, 2);
         assert_eq!(limited[0].children[0].title, "新規レイヤー");
         assert!(limited[0].children[0].children.is_empty());
+    }
+
+    #[test]
+    fn extracts_app_names_from_paths_and_lsappinfo_front() {
+        assert_eq!(
+            app_name_from_path("/Applications/CLIP STUDIO 1.5/App/CLIP STUDIO PAINT.app"),
+            Some("CLIP STUDIO PAINT".into())
+        );
+        assert_eq!(
+            app_name_from_path(r"C:\Program Files\Adobe\Adobe Photoshop 2026\Photoshop.exe"),
+            Some("Photoshop".into())
+        );
+        assert_eq!(
+            parse_lsappinfo_front_name("\"LSDisplayName\"=\"Finder\"\n"),
+            Some("Finder".into())
+        );
     }
 }

@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::config::{self, Binding, Config, Instance, COMMON_PROFILE};
+use crate::config::{self, Binding, Config, Instance, Profile, COMMON_PROFILE};
 use crate::actions::Executor;
 use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
+use crate::menus;
 use crate::modtap;
 use crate::sender;
 
@@ -21,7 +22,7 @@ pub struct Runtime {
     path: PathBuf,
     index: Index,
     engine: Engine,
-    /// Bindings in use (the common profile for now; app-specific profiles come in stage 2).
+    /// Active profile in use (updated from the frontmost application when app-specific profiles exist).
     profile: String,
 }
 
@@ -51,8 +52,21 @@ impl Runtime {
         (Runtime { config, path, index, engine: Engine::default(), profile: COMMON_PROFILE.into() }, problem)
     }
 
-    fn binding(&self, key: &str) -> Option<&Binding> {
-        self.config.profile(&self.profile)?.bindings.get(key)
+    fn binding(&self, key: &str) -> Option<Binding> {
+        self.config.effective_binding(&self.profile, key)
+    }
+
+    fn has_app_profiles(&self) -> bool {
+        self.config.profiles.iter().any(|p| p.id != COMMON_PROFILE)
+    }
+
+    fn resolve_profile_for_app(&self, front_app: Option<&str>) -> String {
+        if let Some(app_name) = front_app {
+            if let Some(p) = self.config.profile_for_app(app_name) {
+                return p.id.clone();
+            }
+        }
+        COMMON_PROFILE.into()
     }
 
     fn commit(&mut self, next: Config) -> Result<(), String> {
@@ -89,11 +103,20 @@ impl Shared {
 
     /// Called for every note-on / note-off from any port.
     pub fn on_note(&self, port_name: &str, channel: u8, note: u8, on: bool) {
+        // When a control is pressed and app-specific profiles are configured, check the frontmost app outside the lock.
+        let front_app = if on && self.lock().has_app_profiles() {
+            menus::frontmost_app()
+        } else {
+            None
+        };
         let mut rt = self.lock();
+        if on {
+            rt.profile = rt.resolve_profile_for_app(front_app.as_deref());
+        }
         let Some(hit) = rt.index.find(port_name, channel, note) else { return };
         let key = hit.binding_key();
         let long_ms = rt.config.long_press_ms;
-        let binding = rt.binding(&key).cloned();
+        let binding = rt.binding(&key);
         let (effects, fired) = if on {
             rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms)
         } else {
@@ -162,7 +185,7 @@ impl Shared {
         }
     }
 
-    pub fn set_binding(&self, key: String, binding: Option<Binding>) -> Result<Config, String> {
+    pub fn set_binding(&self, profile: Option<String>, key: String, binding: Option<Binding>) -> Result<Config, String> {
         if let Some(b) = &binding {
             config::validate_binding(&key, b)?;
         }
@@ -170,8 +193,8 @@ impl Shared {
         let released = rt.engine.release_all();
         let held = rt.engine.held_modifiers();
         let mut next = rt.config.clone();
-        let profile = rt.profile.clone();
-        let bindings = &mut next.profile_mut(&profile).ok_or("プロファイルが見つかりません")?.bindings;
+        let target_profile = profile.unwrap_or_else(|| COMMON_PROFILE.into());
+        let bindings = &mut next.profile_mut(&target_profile).ok_or("プロファイルが見つかりません")?.bindings;
         match binding.filter(|b| !b.is_empty()) {
             Some(b) => {
                 bindings.insert(key, b);
@@ -185,6 +208,23 @@ impl Shared {
         drop(rt);
         modtap::set_held(&held);
         let _ = sender::post(&released, &held);
+        Ok(out)
+    }
+
+    pub fn set_profiles(&self, profiles: Vec<Profile>) -> Result<Config, String> {
+        let mut rt = self.lock();
+        let released = rt.engine.release_all();
+        let mut next = rt.config.clone();
+        next.profiles = profiles;
+        next.validate()?;
+        if next.profile(&rt.profile).is_none() {
+            rt.profile = COMMON_PROFILE.into();
+        }
+        rt.commit(next)?;
+        let out = rt.config.clone();
+        drop(rt);
+        modtap::set_held(&[]);
+        let _ = sender::post(&released, &[]);
         Ok(out)
     }
 

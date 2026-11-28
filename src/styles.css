@@ -89,7 +89,10 @@ button { font: inherit; cursor: pointer; }
 .list-resizer { position: absolute; top: 0; right: -9px; width: 8px; height: 100%; cursor: col-resize; }
 .list-resizer:hover, .list-resizer.dragging { background: linear-gradient(to right, transparent 3px, var(--md-outline) 3px, var(--md-outline) 5px, transparent 5px); }
 .list-toggle { margin-left: 0; width: 44px; }
+.list-toggle .sb-fill { opacity: 0; transition: opacity .12s; }
 .list-toggle[aria-pressed="true"] { background: var(--md-secondary-container); color: var(--md-on-secondary-container); border-color: transparent; }
+.list-toggle[aria-pressed="true"] .sb-fill { opacity: 1; }
+.assign-list li.inherited { opacity: .55; }
 
 .pane { background: var(--md-surface-container-low); border-radius: 16px; padding: 12px; overflow: auto; min-height: 0; }
 .pane-title { margin: 4px 4px 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--md-on-surface-variant); }
@@ -148,6 +151,9 @@ button { font: inherit; cursor: pointer; }
 .control.assigned .assign { fill: #ffffff; }
 .control.assigned .assign.long { fill: var(--md-on-surface); font-weight: 500; }
 .control.assigned .pointer { stroke: #ffffff; }
+.control.assigned.inherited { opacity: .55; }
+.control.assigned.inherited .face, .control.assigned.inherited .face-border { stroke-dasharray: 4 3; }
+.control .assign.inherited-text { opacity: .55; }
 .control .pointer { stroke: #d4d4d8; stroke-width: 2; }
 .control text { pointer-events: none; }
 .control .name { fill: var(--md-on-surface); font-size: 12px; }
@@ -202,6 +208,10 @@ button { font: inherit; cursor: pointer; }
 .slot + .slot { border-top: 2px solid var(--md-outline-variant); padding-top: 12px; border-top-left-radius: 0; border-top-right-radius: 0; }
 .slot-title { margin-bottom: 8px; font-weight: 500; color: var(--g-knob); }
 .slot { position: relative; }
+.slot.is-inherited { border: 1px dashed var(--md-outline-variant); }
+.inherited-banner { margin-bottom: 10px; padding: 6px 10px; border-radius: 6px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); font-size: 12px; line-height: 16px; }
+.override-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(208, 188, 255, .1); color: var(--md-primary); font-size: 12px; }
+.override-reset { height: 26px; padding: 0 8px; font-size: 12px; }
 .knob-swap { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 2px solid var(--md-outline-variant); border-radius: 50%; background: var(--md-surface-container-high); color: var(--g-knob); }
 .knob-swap svg { fill: currentColor; }
 .knob-swap:hover:not(:disabled) { border-color: var(--g-knob); }

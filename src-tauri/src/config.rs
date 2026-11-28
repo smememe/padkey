@@ -175,6 +175,9 @@ impl Binding {
 pub struct Profile {
     pub id: String,
     pub name: String,
+    /// Target application name or bundle/executable identifier for app-specific profiles (`None` for the common profile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     /// Key: `<instance id>/<control id>` or `<instance id>/<control id>:cw|ccw` for knobs.
     #[serde(default)]
     pub bindings: BTreeMap<String, Binding>,
@@ -211,7 +214,12 @@ impl Default for Config {
                     channel: None,
                 },
             ],
-            profiles: vec![Profile { id: COMMON_PROFILE.into(), name: "共通プロファイル".into(), bindings: BTreeMap::new() }],
+            profiles: vec![Profile {
+                id: COMMON_PROFILE.into(),
+                name: "共通プロファイル".into(),
+                app: None,
+                bindings: BTreeMap::new(),
+            }],
         }
     }
 }
@@ -223,6 +231,37 @@ impl Config {
 
     pub fn profile_mut(&mut self, id: &str) -> Option<&mut Profile> {
         self.profiles.iter_mut().find(|p| p.id == id)
+    }
+
+    /// Finds the app-specific profile matching a frontmost app name / executable / bundle path.
+    pub fn profile_for_app(&self, app_name: &str) -> Option<&Profile> {
+        let needle = normalize_app_id(app_name);
+        if needle.is_empty() {
+            return None;
+        }
+        self.profiles.iter().find(|p| {
+            if p.id == COMMON_PROFILE {
+                return false;
+            }
+            let target = p.app.as_deref().unwrap_or(&p.name);
+            app_matches(target, &needle) || app_matches(&p.name, &needle)
+        })
+    }
+
+    /// Resolves the effective binding for `key` when `active_profile_id` is in front:
+    /// if the app profile defines `key`, merges its `press` / `long_press` over the common profile
+    /// (or falls back to the common profile when `key` is not in the app profile).
+    pub fn effective_binding(&self, active_profile_id: &str, key: &str) -> Option<Binding> {
+        let common = self.profile(COMMON_PROFILE).and_then(|p| p.bindings.get(key));
+        if active_profile_id == COMMON_PROFILE {
+            return common.cloned();
+        }
+        let specific = self.profile(active_profile_id).and_then(|p| p.bindings.get(key));
+        match (specific, common) {
+            (Some(s), _) if !s.is_empty() => Some(s.clone()),
+            (_, Some(c)) => Some(c.clone()),
+            _ => None,
+        }
     }
 
     /// Checks everything a hand-edited or old file could get wrong. Returns a message for the user.
@@ -239,13 +278,48 @@ impl Config {
         if self.profile(COMMON_PROFILE).is_none() {
             return Err("共通プロファイルがありません".into());
         }
+        let mut ids = std::collections::HashSet::new();
         for p in &self.profiles {
+            if p.id.trim().is_empty() {
+                return Err("プロファイルの ID が空です".into());
+            }
+            if p.name.trim().is_empty() || p.name.chars().count() > LABEL_MAX {
+                return Err(format!("プロファイル名は 1〜{LABEL_MAX} 文字にしてください"));
+            }
+            if !ids.insert(p.id.clone()) {
+                return Err(format!("同じプロファイル ID が重複しています ({})", p.id));
+            }
+            if p.id != COMMON_PROFILE {
+                let app = p.app.as_deref().unwrap_or("").trim();
+                if app.is_empty() {
+                    return Err(format!("プロファイル「{}」の対象アプリが指定されていません", p.name));
+                }
+            }
             for (key, b) in &p.bindings {
                 validate_binding(key, b)?;
             }
         }
         Ok(())
     }
+}
+
+/// Normalizes an application name or path (`"/Applications/CLIP STUDIO.app"` -> `"clip studio"`,
+/// `"Photoshop.exe"` -> `"photoshop"`).
+pub fn normalize_app_id(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches(['/', '\\']);
+    let base = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).trim();
+    let stem = base
+        .strip_suffix(".app")
+        .or_else(|| base.strip_suffix(".APP"))
+        .or_else(|| base.strip_suffix(".exe"))
+        .or_else(|| base.strip_suffix(".EXE"))
+        .unwrap_or(base);
+    stem.trim().to_lowercase()
+}
+
+fn app_matches(profile_target: &str, normalized_front: &str) -> bool {
+    let a = normalize_app_id(profile_target);
+    !a.is_empty() && a == normalized_front
 }
 
 pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
@@ -362,5 +436,63 @@ mod tests {
         assert_eq!(load(&path).unwrap(), c);
         assert_eq!(load(&dir.join("missing.json")).unwrap(), Config::default());
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn app_profiles_and_inheritance() {
+        let mut c = Config::default();
+        c.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                label: Some("共通の取り消し".into()),
+                press: Some(key("KeyZ", false)),
+                ..Default::default()
+            },
+        );
+        c.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.SEL".into(),
+            Binding {
+                label: Some("共通の保存".into()),
+                press: Some(key("KeyS", false)),
+                ..Default::default()
+            },
+        );
+        let mut csp_bindings = BTreeMap::new();
+        csp_bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                label: Some("クリスタ専用".into()),
+                press: Some(key("KeyP", false)),
+                ..Default::default()
+            },
+        );
+        c.profiles.push(Profile {
+            id: "app:clip-studio-paint".into(),
+            name: "CLIP STUDIO PAINT".into(),
+            app: Some("CLIP STUDIO PAINT".into()),
+            bindings: csp_bindings,
+        });
+        c.validate().unwrap();
+
+        assert_eq!(
+            c.profile_for_app("/Applications/CLIP STUDIO PAINT.app").map(|p| p.id.as_str()),
+            Some("app:clip-studio-paint")
+        );
+        assert_eq!(
+            c.profile_for_app("CLIP STUDIO PAINT.exe").map(|p| p.id.as_str()),
+            Some("app:clip-studio-paint")
+        );
+        assert!(c.profile_for_app("Finder").is_none());
+
+        // Overridden control uses app profile; non-overridden control inherits common profile.
+        assert_eq!(
+            c.effective_binding("app:clip-studio-paint", "fm1/btn.FX").unwrap().label.as_deref(),
+            Some("クリスタ専用")
+        );
+        assert_eq!(
+            c.effective_binding("app:clip-studio-paint", "fm1/btn.SEL").unwrap().label.as_deref(),
+            Some("共通の保存")
+        );
+        assert!(c.effective_binding("app:clip-studio-paint", "fm1/btn.HOME").is_none());
     }
 }
