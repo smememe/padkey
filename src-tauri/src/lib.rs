@@ -3,6 +3,7 @@ mod config;
 mod engine;
 mod keymap;
 mod layouts;
+mod menus;
 mod midi;
 mod modtap;
 mod runtime;
@@ -199,6 +200,22 @@ async fn import_config(
 ) -> Result<Option<Config>, String> {
     let shared = shared.inner().clone();
     tauri::async_runtime::spawn_blocking(move || run_import_config(&app, &shared))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Lists running foreground applications (excluding PadKey itself) for the menu picker.
+#[tauri::command]
+async fn running_apps() -> Result<Vec<menus::AppInfo>, String> {
+    tauri::async_runtime::spawn_blocking(menus::running_apps)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Reads the menu bar tree of a running application by its process ID.
+#[tauri::command]
+async fn app_menus(pid: i32) -> Result<Vec<menus::MenuNode>, String> {
+    tauri::async_runtime::spawn_blocking(move || menus::app_menus(pid))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -476,7 +493,9 @@ pub fn run() {
             try_action,
             pick_path,
             export_config,
-            import_config
+            import_config,
+            running_apps,
+            app_menus
         ])
         .build(tauri::generate_context!())
         .expect("error while building PadKey");

@@ -25,6 +25,8 @@ const backend = tauri ? {
   pickPath: () => tauri.core.invoke('pick_path'),
   exportConfig: () => tauri.core.invoke('export_config'),
   importConfig: () => tauri.core.invoke('import_config'),
+  runningApps: () => tauri.core.invoke('running_apps'),
+  appMenus: pid => tauri.core.invoke('app_menus', { pid }),
 } : (() => {
   const params = new URLSearchParams(location.search);
   const demo = params.has('demo');
@@ -58,6 +60,55 @@ const backend = tauri ? {
     mousePosition: async () => [640, 400],
     tryAction: async () => { remindPermissionIfNeeded(); throw new Error('ブラウザ表示では実行できません'); },
     pickPath: async () => '/Applications/TextEdit.app',
+    runningApps: async () => [
+      { pid: 101, name: 'CLIP STUDIO PAINT' },
+      { pid: 102, name: 'Adobe Photoshop 2026' },
+      { pid: 103, name: 'Finder' },
+    ],
+    appMenus: async pid => {
+      if (pid === 103) {
+        return [
+          { title: 'ファイル', enabled: true, children: [
+            { title: '新規 Finder ウインドウ', enabled: true, children: [] },
+            { title: '新規フォルダ', enabled: true, children: [] },
+            { title: '複製', enabled: false, children: [] },
+          ] },
+          { title: '表示', enabled: true, children: [
+            { title: 'アイコン', enabled: true, children: [] },
+            { title: 'リスト', enabled: true, children: [] },
+          ] },
+        ];
+      }
+      return [
+        { title: 'ファイル', enabled: true, children: [
+          { title: '新規…', enabled: true, children: [] },
+          { title: '保存', enabled: true, children: [] },
+          { title: '別名で保存…', enabled: true, children: [] },
+          { title: '書き出し (単一レイヤー)', enabled: true, children: [
+            { title: '.png (PNG)…', enabled: true, children: [] },
+            { title: '.jpg (JPEG)…', enabled: true, children: [] },
+          ] },
+        ] },
+        { title: '編集', enabled: true, children: [
+          { title: '取り消し', enabled: true, children: [] },
+          { title: 'やり直し', enabled: false, children: [] },
+          { title: '変形', enabled: true, children: [
+            { title: '拡大・縮小・回転…', enabled: true, children: [] },
+            { title: '自由変形…', enabled: true, children: [] },
+            { title: '左右反転', enabled: true, children: [] },
+          ] },
+        ] },
+        { title: 'レイヤー', enabled: true, children: [
+          { title: '新規レイヤー', enabled: true, children: [
+            { title: 'ラスターレイヤー…', enabled: true, children: [] },
+            { title: 'ベクターレイヤー…', enabled: true, children: [] },
+            { title: 'トーン…', enabled: false, children: [] },
+          ] },
+          { title: 'レイヤーを複製', enabled: true, children: [] },
+          { title: '下のレイヤーと結合', enabled: false, children: [] },
+        ] },
+      ];
+    },
   };
 })();
 

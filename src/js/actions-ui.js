@@ -224,7 +224,208 @@ function menuEditor(action, commit, ctx, inSequence) {
     commit({ ...action, path });
   });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-  const out = [input, el('p', 'hint-small', '指定のメニュー項目を実行します。メニューは順に「>」で区切って入力してください。(例: レイヤー > 新規レイヤー > ラスターレイヤー)')];
+
+  const pickBtn = el('button', 'btn-tonal small-btn', 'メニューから選ぶ…');
+  pickBtn.type = 'button';
+  const picker = el('div', 'menu-picker');
+  picker.hidden = true;
+
+  let loadedApps = [];
+  let currentTree = [];
+  let selectedPid = null;
+  let loadSeq = 0;
+
+  const topRow = el('div', 'menu-picker-bar');
+  const appSelect = el('select', 'menu-app-select');
+  appSelect.setAttribute('aria-label', 'メニューを読み取るアプリ');
+  const reloadBtn = iconButton(
+    '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
+    'アプリとメニューを再読み込み',
+    () => loadApps(selectedPid),
+  );
+  reloadBtn.type = 'button';
+  topRow.append(appSelect, reloadBtn);
+
+  const searchInput = el('input', 'text-input menu-search');
+  searchInput.type = 'search';
+  searchInput.placeholder = 'メニュー項目を検索…';
+  searchInput.setAttribute('aria-label', 'メニュー項目を検索');
+
+  const statusBox = el('div', 'menu-picker-status');
+  statusBox.hidden = true;
+  const treeBox = el('div', 'menu-tree');
+
+  picker.append(topRow, searchInput, statusBox, treeBox);
+
+  function setStatus(text, isError = false) {
+    statusBox.textContent = text;
+    statusBox.classList.toggle('error', isError);
+    statusBox.hidden = !text;
+  }
+
+  function selectPath(path) {
+    input.value = path.join(' > ');
+    picker.hidden = true;
+    pickBtn.textContent = 'メニューから選ぶ…';
+    commit({ ...action, path });
+  }
+
+  function renderTree() {
+    treeBox.replaceChildren();
+    if (!currentTree.length) return;
+    const q = searchInput.value.trim().toLowerCase();
+    const currentJoined = action.path.join(' > ');
+
+    if (q) {
+      const flat = [];
+      const walk = (nodes, prefix, enabledSoFar) => {
+        for (const n of nodes) {
+          const path = [...prefix, n.title];
+          const en = enabledSoFar && n.enabled !== false;
+          if (n.children && n.children.length > 0) {
+            walk(n.children, path, en);
+          } else if (path.some(seg => seg.toLowerCase().includes(q))) {
+            flat.push({ path, enabled: en });
+          }
+        }
+      };
+      walk(currentTree, [], true);
+      if (!flat.length) {
+        treeBox.append(el('p', 'menu-empty', '一致するメニュー項目がありません'));
+        return;
+      }
+      for (const item of flat) {
+        const joined = item.path.join(' > ');
+        const btn = el(
+          'button',
+          'menu-leaf' + (!item.enabled ? ' is-disabled' : '') + (joined === currentJoined ? ' current' : ''),
+          joined,
+        );
+        btn.type = 'button';
+        if (!item.enabled) btn.title = '今は無効 (灰色) ですが、選んで割り当てられます';
+        btn.addEventListener('click', () => selectPath(item.path));
+        treeBox.append(btn);
+      }
+      return;
+    }
+
+    const buildNode = (node, prefix, enabledSoFar) => {
+      const path = [...prefix, node.title];
+      const en = enabledSoFar && node.enabled !== false;
+      if (node.children && node.children.length > 0) {
+        const det = el('details', 'menu-branch' + (!en ? ' is-disabled' : ''));
+        if (action.path.length > prefix.length && action.path[prefix.length] === node.title) {
+          det.open = true;
+        }
+        const sum = el('summary', 'menu-branch-title', node.title);
+        det.append(sum);
+        const list = el('div', 'menu-branch-children');
+        for (const child of node.children) {
+          list.append(buildNode(child, path, en));
+        }
+        det.append(list);
+        return det;
+      }
+      const joined = path.join(' > ');
+      const btn = el(
+        'button',
+        'menu-leaf' + (!en ? ' is-disabled' : '') + (joined === currentJoined ? ' current' : ''),
+        node.title,
+      );
+      btn.type = 'button';
+      if (!en) btn.title = '今は無効 (灰色) ですが、選んで割り当てられます';
+      btn.addEventListener('click', () => selectPath(path));
+      return btn;
+    };
+
+    for (const root of currentTree) {
+      treeBox.append(buildNode(root, [], true));
+    }
+  }
+
+  async function loadMenusFor(pid) {
+    const seq = ++loadSeq;
+    selectedPid = pid;
+    currentTree = [];
+    treeBox.replaceChildren();
+    if (!pid) {
+      setStatus('アプリを選んでください');
+      return;
+    }
+    setStatus('メニューを読み込んでいます…');
+    try {
+      const tree = await ctx.backend.appMenus(Number(pid));
+      if (seq !== loadSeq) return;
+      currentTree = Array.isArray(tree) ? tree : [];
+      setStatus('');
+      renderTree();
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      setStatus(`${e} (下の欄に手入力もできます)`, true);
+    }
+  }
+
+  async function loadApps(preferPid = null) {
+    const seq = ++loadSeq;
+    appSelect.disabled = true;
+    reloadBtn.disabled = true;
+    currentTree = [];
+    treeBox.replaceChildren();
+    setStatus('起動中のアプリを調べています…');
+    try {
+      if (!ctx.backend?.runningApps) {
+        throw new Error('この環境ではメニューの一覧取得に対応していません');
+      }
+      const apps = await ctx.backend.runningApps();
+      if (seq !== loadSeq) return;
+      loadedApps = Array.isArray(apps) ? apps : [];
+      appSelect.replaceChildren();
+      if (!loadedApps.length) {
+        const opt = el('option', null, '(起動中のアプリがありません)');
+        opt.value = '';
+        appSelect.append(opt);
+        setStatus('メニューを読み取れるアプリが見つかりません (下の欄に手入力できます)', true);
+        return;
+      }
+      for (const a of loadedApps) {
+        const opt = el('option', null, a.name);
+        opt.value = String(a.pid);
+        appSelect.append(opt);
+      }
+      const targetPid = preferPid && loadedApps.some(a => a.pid === Number(preferPid))
+        ? Number(preferPid)
+        : loadedApps[0].pid;
+      appSelect.value = String(targetPid);
+      appSelect.disabled = false;
+      await loadMenusFor(targetPid);
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      appSelect.replaceChildren(el('option', null, '(一覧を取得できません)'));
+      setStatus(`${e} (下の欄に手入力できます)`, true);
+    } finally {
+      if (seq === loadSeq) reloadBtn.disabled = false;
+    }
+  }
+
+  appSelect.addEventListener('change', () => {
+    const pid = Number(appSelect.value);
+    if (pid) loadMenusFor(pid);
+  });
+  searchInput.addEventListener('input', () => renderTree());
+
+  pickBtn.addEventListener('click', () => {
+    const opening = picker.hidden;
+    picker.hidden = !opening;
+    pickBtn.textContent = opening ? '一覧を閉じる' : 'メニューから選ぶ…';
+    if (opening) loadApps(selectedPid);
+  });
+
+  const out = [
+    pickBtn,
+    picker,
+    input,
+    el('p', 'hint-small', '指定のメニュー項目を実行します。「メニューから選ぶ…」で起動中のアプリから選ぶか、順に「>」で区切って入力してください。(例: レイヤー > 新規レイヤー > ラスターレイヤー)'),
+  ];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
 }
