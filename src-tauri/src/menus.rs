@@ -292,6 +292,169 @@ mod imp {
         ) -> i32;
     }
 
+    #[link(name = "objc")]
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const std::ffi::c_char) -> *mut c_void;
+        fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
+        fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSPoint {
+        x: f64,
+        y: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSSize {
+        width: f64,
+        height: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct NSRect {
+        origin: NSPoint,
+        size: NSSize,
+    }
+
+    unsafe fn cls(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { objc_getClass(name.as_ptr()) }
+    }
+
+    unsafe fn sel(name: &std::ffi::CStr) -> *mut c_void {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+
+    /// Extracts a 32x32 PNG data URL for any `.app` bundle in-process via `NSWorkspace.sharedWorkspace.iconForFile:`.
+    fn nsworkspace_icon_data_url(app_path: &str) -> Option<String> {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let res = (|| -> Option<String> {
+                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg1: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_cg: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *mut NSRect,
+                    *mut c_void,
+                    *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let msg_png: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    usize,
+                    *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
+                let msg_len: unsafe extern "C" fn(*mut c_void, *mut c_void) -> usize =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let msg_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *const u8 =
+                    std::mem::transmute(objc_msgSend as *const ());
+
+                let ws_cls = cls(c"NSWorkspace");
+                if ws_cls.is_null() {
+                    return None;
+                }
+                let ws = msg0(ws_cls, sel(c"sharedWorkspace"));
+                if ws.is_null() {
+                    return None;
+                }
+                let cf_path = CFString::new(app_path);
+                let ns_img = msg1(ws, sel(c"iconForFile:"), cf_path.as_concrete_TypeRef() as *mut c_void);
+                if ns_img.is_null() {
+                    return None;
+                }
+                let mut rect = NSRect {
+                    origin: NSPoint { x: 0.0, y: 0.0 },
+                    size: NSSize { width: 32.0, height: 32.0 },
+                };
+                let cg_img = msg_cg(
+                    ns_img,
+                    sel(c"CGImageForProposedRect:context:hints:"),
+                    &mut rect,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                if cg_img.is_null() {
+                    return None;
+                }
+                let rep_cls = cls(c"NSBitmapImageRep");
+                let rep_alloc = msg0(rep_cls, sel(c"alloc"));
+                if rep_alloc.is_null() {
+                    return None;
+                }
+                let rep = msg1(rep_alloc, sel(c"initWithCGImage:"), cg_img);
+                if rep.is_null() {
+                    return None;
+                }
+                let dict_cls = cls(c"NSDictionary");
+                let empty_dict = msg0(dict_cls, sel(c"dictionary"));
+                // NSBitmapImageFileTypePNG = 4
+                let data = msg_png(
+                    rep,
+                    sel(c"representationUsingType:properties:"),
+                    4,
+                    empty_dict,
+                );
+                if data.is_null() {
+                    return None;
+                }
+                let len = msg_len(data, sel(c"length"));
+                let ptr = msg_bytes(data, sel(c"bytes"));
+                if len == 0 || ptr.is_null() {
+                    return None;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                Some(format!("data:image/png;base64,{}", base64_encode(slice)))
+            })();
+            objc_autoreleasePoolPop(pool);
+            res
+        }
+    }
+
+    /// Reads the frontmost application's localized name in-process via `NSWorkspace.sharedWorkspace.frontmostApplication.localizedName`.
+    fn nsworkspace_frontmost_app() -> Option<String> {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let res = (|| -> Option<String> {
+                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let ws_cls = cls(c"NSWorkspace");
+                if ws_cls.is_null() {
+                    return None;
+                }
+                let ws = msg0(ws_cls, sel(c"sharedWorkspace"));
+                if ws.is_null() {
+                    return None;
+                }
+                let front = msg0(ws, sel(c"frontmostApplication"));
+                if front.is_null() {
+                    return None;
+                }
+                let ns_name = msg0(front, sel(c"localizedName"));
+                if ns_name.is_null() {
+                    return None;
+                }
+                let cf_str = CFString::wrap_under_get_rule(ns_name as CFStringRef);
+                let name = cf_str.to_string().trim().to_string();
+                if name.is_empty() {
+                    None
+                } else {
+                    Some(name)
+                }
+            })();
+            objc_autoreleasePoolPop(pool);
+            res
+        }
+    }
+
     struct Element(CFType);
 
     impl Element {
@@ -463,8 +626,12 @@ mod imp {
         if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return cached;
         }
-        let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
-        let url = icns.as_deref().and_then(convert_icns_to_data_url);
+        // Fast in-process extraction via NSWorkspace (handles .icns, Assets.car, and bundle icons in <1ms),
+        // with PlistBuddy + sips as a fallback.
+        let url = nsworkspace_icon_data_url(bundle_path).or_else(|| {
+            let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
+            icns.as_deref().and_then(convert_icns_to_data_url)
+        });
         icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
         url
     }
@@ -549,6 +716,9 @@ mod imp {
     }
 
     pub fn query_frontmost_app() -> Option<String> {
+        if let Some(name) = nsworkspace_frontmost_app() {
+            return Some(name);
+        }
         let front_out = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
         let asn = String::from_utf8_lossy(&front_out.stdout).trim().to_string();
         if asn.is_empty() || !asn.starts_with("ASN:") {
@@ -850,5 +1020,27 @@ mod tests {
             parse_lsappinfo_front_name("\"LSDisplayName\"=\"Finder\"\n"),
             Some("Finder".into())
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn nsworkspace_extracts_icons_and_frontmost_app_in_process() {
+        let t0 = std::time::Instant::now();
+        let finder_icon = app_icon("Finder");
+        let csp_icon = app_icon("CLIP STUDIO PAINT");
+        let ps_icon = app_icon("Adobe Photoshop 2026");
+        let front = frontmost_app();
+        println!(
+            "NSWorkspace icon & frontmost in {:?}: front={:?}, finder={}, csp={}, ps={}",
+            t0.elapsed(),
+            front,
+            finder_icon.as_deref().map(str::len).unwrap_or(0),
+            csp_icon.as_deref().map(str::len).unwrap_or(0),
+            ps_icon.as_deref().map(str::len).unwrap_or(0),
+        );
+        assert!(finder_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(csp_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(ps_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(front.is_some());
     }
 }
