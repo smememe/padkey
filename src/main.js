@@ -308,7 +308,7 @@ const clampListWidth = w => Math.min(LIST_W.max, Math.max(LIST_W.min, Math.round
 function controlSection(c) {
   if (c.kind === 'knob') return { id: 'knobs', label: 'ノブ', color: 'var(--g-knob)' };
   if (c.kind === 'button') {
-    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: '左の 2 ボタン', color: 'var(--g-button)' };
+    if (c.w > c.h * 1.3) return { id: 'left-buttons', label: '上部左の 2 ボタン', color: 'var(--g-button)' };
     return { id: 'grid-buttons', label: '上部の 12 ボタン', color: 'var(--g-button)' };
   }
   if (c.kind === 'key') return { id: 'keys', label: '下の鍵盤ボタン', color: 'var(--g-key)' };
@@ -320,7 +320,7 @@ function controlSection(c) {
 function sectionMiniSvg(sectionId) {
   switch (sectionId) {
     case 'knobs':
-      return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="7" y1="7" x2="7" y2="3" stroke="currentColor" stroke-width="1.4"/><circle cx="19" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="19" y1="7" x2="19" y2="3" stroke="currentColor" stroke-width="1.4"/></svg>';
+      return '<svg viewBox="0 0 16 14" width="16" height="14" aria-hidden="true"><circle cx="8" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
     case 'left-buttons':
       return '<svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><rect x="1.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="15.5" y="3.5" width="11" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
     case 'grid-buttons':
