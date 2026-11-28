@@ -177,7 +177,7 @@ body.list-resizing .appbar-lead { transition: none; }
 .control.knob .caption { display: none; }
 .control.inactive { cursor: default; }
 .control.inactive .face { fill: none; stroke-dasharray: 3 3; stroke: var(--md-outline-variant); }
-.control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--select) 60%, transparent); }
+.control:not(.inactive):not(.selected):hover .face:not(.has-long *), .control.has-long:not(.inactive):not(.selected):hover .face-border { stroke: color-mix(in srgb, var(--selected) 75%, transparent); stroke-width: 2.2; }
 .control.selected .face { stroke: var(--selected); stroke-width: 2.8; fill: color-mix(in srgb, #f4f9ff 14%, #5a5862); }
 .control.assigned.selected .face { fill: color-mix(in srgb, #f4f9ff 10%, #0a0c10); }
 .control.has-long.selected .face { stroke: none; }
