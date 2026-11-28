@@ -19,6 +19,9 @@ const backend = tauri ? {
   setBinding: (key, binding, profile) => tauri.core.invoke('set_binding', { profile, key, binding }),
   setProfiles: profiles => tauri.core.invoke('set_profiles', { profiles }),
   setDevices: devices => tauri.core.invoke('set_devices', { devices }),
+  getAppSettings: () => tauri.core.invoke('get_app_settings'),
+  setAutostart: on => tauri.core.invoke('set_autostart', { on }),
+  setShowInDock: on => tauri.core.invoke('set_show_in_dock', { on }),
   setLongPressMs: ms => tauri.core.invoke('set_long_press_ms', { ms }),
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
@@ -71,6 +74,7 @@ const backend = tauri ? {
       }] : []),
     ],
   };
+  let mockAutostart = false;
   return {
     getConfig: async () => ({ config: structuredClone(config), path: '(ブラウザ表示・保存されません)', problem: null }),
     setBinding: async (key, binding, profileId = 'common') => {
@@ -81,6 +85,9 @@ const backend = tauri ? {
     },
     setProfiles: async profiles => { config.profiles = profiles; return structuredClone(config); },
     setDevices: async devices => { config.devices = devices; return structuredClone(config); },
+    getAppSettings: async () => ({ autostart: mockAutostart, showInDock: !!config.showInDock, isMacos: true }),
+    setAutostart: async on => { mockAutostart = !!on; return mockAutostart; },
+    setShowInDock: async on => { config.showInDock = !!on; return structuredClone(config); },
     setLongPressMs: async ms => { config.longPressMs = ms; return structuredClone(config); },
     accessibility: async prompt => { if (prompt) mockTrusted = true; return mockTrusted; },
     ports: async () => (demo ? [{ id: 'fm1', name: 'FM-1' }] : []),
@@ -1241,17 +1248,26 @@ async function main() {
     setLogboxVisible(lb.hidden);
   };
 
-  const formatLongPressLabel = ms => `${(ms / 1000).toFixed(2)} 秒 (${ms} ms)`;
-
-  const syncSettingsModal = () => {
+  const syncSettingsModal = async () => {
     const ms = state.config?.longPressMs ?? 300;
-    const range = $('#long-press-range');
-    const val = $('#long-press-val');
-    if (range) range.value = String(Math.min(1000, Math.max(150, ms)));
-    if (val) val.textContent = formatLongPressLabel(ms);
-    const cb = $('#settings-show-log');
+    const secInput = $('#long-press-sec');
+    if (secInput) secInput.value = String(Number((ms / 1000).toFixed(2)));
+    const cbLog = $('#settings-show-log');
     const lb = $('#logbox');
-    if (cb && lb) cb.checked = !lb.hidden;
+    if (cbLog && lb) cbLog.checked = !lb.hidden;
+    try {
+      const s = await backend.getAppSettings?.();
+      if (s) {
+        const cbAuto = $('#settings-autostart');
+        if (cbAuto) cbAuto.checked = !!s.autostart;
+        const dockRow = $('#settings-dock-row');
+        const cbDock = $('#settings-show-dock');
+        if (dockRow) dockRow.hidden = !s.isMacos;
+        if (cbDock) cbDock.checked = !!s.showInDock;
+      }
+    } catch {
+      /* ignore */
+    }
   };
 
   const showSettingsModal = show => {
@@ -1273,28 +1289,40 @@ async function main() {
 
   const saveLongPressMs = async ms => {
     const clamped = Math.min(2000, Math.max(150, Math.round(ms)));
-    const range = $('#long-press-range');
-    const val = $('#long-press-val');
-    if (range) range.value = String(Math.min(1000, clamped));
-    if (val) val.textContent = formatLongPressLabel(clamped);
+    const secInput = $('#long-press-sec');
+    if (secInput) secInput.value = String(Number((clamped / 1000).toFixed(2)));
     try {
       state.config = await backend.setLongPressMs(clamped);
-      log(`長押しの判定時間を ${formatLongPressLabel(clamped)} に変更しました`, 'info');
+      log(`長押しの判定時間を ${(clamped / 1000).toFixed(2)} 秒に変更しました`, 'info');
     } catch (e) {
       toast(String(e));
       syncSettingsModal();
     }
   };
 
-  $('#long-press-range')?.addEventListener('input', e => {
-    const ms = Number(e.target.value) || 300;
-    const val = $('#long-press-val');
-    if (val) val.textContent = formatLongPressLabel(ms);
-  });
-  $('#long-press-range')?.addEventListener('change', e => {
-    saveLongPressMs(Number(e.target.value) || 300);
+  $('#long-press-sec')?.addEventListener('change', e => {
+    const sec = Number(e.target.value);
+    if (!Number.isFinite(sec)) { syncSettingsModal(); return; }
+    saveLongPressMs(sec * 1000);
   });
   $('#long-press-reset')?.addEventListener('click', () => saveLongPressMs(300));
+  $('#settings-autostart')?.addEventListener('change', async e => {
+    try {
+      const next = await backend.setAutostart(e.target.checked);
+      e.target.checked = !!next;
+    } catch (err) {
+      toast(String(err));
+      syncSettingsModal();
+    }
+  });
+  $('#settings-show-dock')?.addEventListener('change', async e => {
+    try {
+      state.config = await backend.setShowInDock(e.target.checked);
+    } catch (err) {
+      toast(String(err));
+      syncSettingsModal();
+    }
+  });
   $('#settings-show-log')?.addEventListener('change', e => setLogboxVisible(e.target.checked));
   $('#settings-export')?.addEventListener('click', async () => {
     try {

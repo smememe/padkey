@@ -64,31 +64,36 @@
       </div>
 
       <section class="settings-section">
-        <div class="settings-row">
-          <div class="settings-label-group">
-            <label for="long-press-range" class="settings-label">長押しの判定時間</label>
-            <p class="hint-small">ボタンや鍵盤をこの時間以上押し続けると「長押し」のアクションが実行されます。</p>
+        <label class="check settings-check">
+          <input id="settings-autostart" type="checkbox" />
+          <span>ログイン時に起動</span>
+        </label>
+        <label id="settings-dock-row" class="check settings-check">
+          <input id="settings-show-dock" type="checkbox" />
+          <span>Dock にも表示する</span>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <div class="settings-row settings-inline">
+          <label for="long-press-sec" class="settings-label">長押しの判定時間</label>
+          <div class="settings-num-group">
+            <input id="long-press-sec" class="text-input num settings-num" type="number" min="0.15" max="2.0" step="0.05" value="0.3" />
+            <span class="unit">秒</span>
+            <button id="long-press-reset" type="button" class="btn-text small-btn">標準 (0.3秒)</button>
           </div>
-          <span id="long-press-val" class="settings-val">0.30 秒 (300 ms)</span>
-        </div>
-        <div class="settings-slider-row">
-          <span class="settings-bound">0.15秒</span>
-          <input id="long-press-range" class="settings-range" type="range" min="150" max="1000" step="25" value="300" />
-          <span class="settings-bound">1.00秒</span>
-          <button id="long-press-reset" type="button" class="btn-text small-btn">標準 (0.3秒)</button>
         </div>
       </section>
 
       <section class="settings-section">
         <label class="check settings-check">
           <input id="settings-show-log" type="checkbox" />
-          <span>右カラムの下に「受信ログ」を表示する (テスト・動作確認用)</span>
+          <span>受信ログを表示する</span>
         </label>
       </section>
 
       <section class="settings-section">
-        <div class="settings-label">設定ファイルのバックアップ</div>
-        <p class="hint-small">すべてのプロファイル・登録した機器・長押しの判定時間を JSON ファイルに書き出したり読み込んだりします。</p>
+        <div class="settings-label">全ての設定のバックアップ</div>
         <div class="settings-btn-row">
           <button id="settings-export" type="button" class="btn-tonal small-btn">設定を書き出す…</button>
           <button id="settings-import" type="button" class="btn-tonal small-btn">設定を読み込む…</button>

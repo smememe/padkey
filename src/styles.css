@@ -266,15 +266,12 @@ body.list-resizing .appbar-lead { transition: none; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .settings-section { padding: 14px 0; border-top: 1px solid var(--md-outline-variant); display: grid; gap: 10px; }
 .settings-section:first-of-type { border-top: 0; padding-top: 4px; }
-.settings-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.settings-label-group { display: grid; gap: 4px; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-label { font-size: 14px; font-weight: 600; color: var(--md-on-surface); }
-.settings-val { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--md-primary); white-space: nowrap; padding: 2px 8px; border-radius: 6px; background: rgba(208, 188, 255, .12); }
-.settings-slider-row { display: flex; align-items: center; gap: 8px; }
-.settings-bound { font-size: 11px; color: var(--md-outline); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.settings-range { flex: 1; accent-color: var(--md-primary); cursor: pointer; }
+.settings-num-group { display: flex; align-items: center; gap: 6px; }
+.settings-num { width: 76px; min-height: 34px; padding: 4px 8px; text-align: right; font-variant-numeric: tabular-nums; }
 .settings-check { font-size: 14px; color: var(--md-on-surface); }
-.settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 20; max-width: 560px; padding: 14px 16px; border-radius: 4px; background: var(--md-on-surface); color: var(--md-surface); font-size: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
 
 /* Action types (hotkey / menu / mouse / text / sequence) */

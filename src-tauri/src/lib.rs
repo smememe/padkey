@@ -95,6 +95,69 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppSettings {
+    autostart: bool,
+    show_in_dock: bool,
+    is_macos: bool,
+}
+
+#[tauri::command]
+fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> AppSettings {
+    use tauri_plugin_autostart::ManagerExt;
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let show_in_dock = shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.show_in_dock;
+    AppSettings {
+        autostart,
+        show_in_dock,
+        is_macos: cfg!(target_os = "macos"),
+    }
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let res = if on { manager.enable() } else { manager.disable() };
+    if let Err(e) = res {
+        let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
+        eprintln!("PadKey: {msg}");
+        return Err(msg);
+    }
+    let next_enabled = manager.is_enabled().unwrap_or(on);
+    if let Some(item) = app.try_state::<AutostartMenuItem>() {
+        let _ = item.0.set_checked(next_enabled);
+    }
+    Ok(next_enabled)
+}
+
+#[tauri::command]
+fn set_show_in_dock(
+    app: tauri::AppHandle,
+    shared: State<'_, Arc<Shared>>,
+    on: bool,
+) -> Result<Config, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let next = shared.set_show_in_dock(on)?;
+        apply_dock_policy(&app, next.show_in_dock);
+        if next.show_in_dock {
+            if let Some(w) = app.get_webview_window("main") {
+                if w.is_visible().unwrap_or(false) {
+                    show_main_window(&app);
+                }
+            }
+        }
+        Ok(next)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, on);
+        Ok(shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.clone())
+    }
+}
+
 #[tauri::command]
 fn set_long_press_ms(shared: State<'_, Arc<Shared>>, ms: u32) -> Result<Config, String> {
     shared.set_long_press_ms(ms)
@@ -869,6 +932,9 @@ pub fn run() {
             set_binding,
             set_profiles,
             set_devices,
+            get_app_settings,
+            set_autostart,
+            set_show_in_dock,
             set_long_press_ms,
             accessibility,
             mouse_position,
