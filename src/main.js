@@ -1125,9 +1125,17 @@ function describeKey(bindingKey) {
   return `${inst?.name ?? instId} ▸ ${c?.label ?? controlId}${dir === 'cw' ? ' 右' : dir === 'ccw' ? ' 左' : ''}`;
 }
 
+function bindingForProfile(profileId, key) {
+  if (profileId && profileId !== 'common') {
+    const p = profiles().find(x => x.id === profileId);
+    if (p?.bindings?.[key]) return p.bindings[key];
+  }
+  return commonProfile()?.bindings?.[key] ?? bindingOf(key);
+}
+
 function onFired(ev) {
   remindPermissionIfNeeded();
-  const b = bindingOf(ev.bindingKey);
+  const b = bindingForProfile(ev.profile, ev.bindingKey);
   const action = ev.what === 'longPress' ? b?.longPress : b?.press;
   const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
   const title = ev.what === 'longPress' ? b?.longLabel : b?.label;

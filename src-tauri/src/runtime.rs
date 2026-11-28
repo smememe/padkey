@@ -1,6 +1,7 @@
 //! The running part: settings, note lookup and the engine behind one lock, plus the timer
 //! thread that fires long presses. MIDI comes in on midir's threads; key events go out from here.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -24,12 +25,15 @@ pub struct Runtime {
     engine: Engine,
     /// Active profile in use (updated from the frontmost application when app-specific profiles exist).
     profile: String,
+    /// Profile ID that was active when each currently held / pending control was pressed.
+    pressed_profiles: HashMap<String, String>,
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FiredEvent {
     binding_key: String,
+    profile: String,
     what: &'static str,
     error: Option<String>,
 }
@@ -49,7 +53,17 @@ impl Runtime {
             Err(e) => (Config::default(), Some(e)),
         };
         let index = Index::new(layouts::built_in(), &config.devices);
-        (Runtime { config, path, index, engine: Engine::default(), profile: COMMON_PROFILE.into() }, problem)
+        (
+            Runtime {
+                config,
+                path,
+                index,
+                engine: Engine::default(),
+                profile: COMMON_PROFILE.into(),
+                pressed_profiles: HashMap::new(),
+            },
+            problem,
+        )
     }
 
     fn binding(&self, key: &str) -> Option<Binding> {
@@ -85,7 +99,15 @@ impl Shared {
     pub fn new(app: AppHandle, rt: Runtime) -> Arc<Shared> {
         let err_app = app.clone();
         let executor = Executor::start(Box::new(move |key, e| {
-            let _ = err_app.emit("fired", FiredEvent { binding_key: key.to_string(), what: "error", error: Some(e.to_string()) });
+            let _ = err_app.emit(
+                "fired",
+                FiredEvent {
+                    binding_key: key.to_string(),
+                    profile: COMMON_PROFILE.into(),
+                    what: "error",
+                    error: Some(e.to_string()),
+                },
+            );
         }));
         let shared = Arc::new(Shared { rt: Mutex::new(rt), wake: Condvar::new(), app, executor });
         let s = shared.clone();
@@ -115,12 +137,18 @@ impl Shared {
         }
         let Some(hit) = rt.index.find(port_name, channel, note) else { return };
         let key = hit.binding_key();
-        let long_ms = rt.config.long_press_ms;
-        let binding = rt.binding(&key);
-        let (effects, fired) = if on {
-            rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms)
+        let ((effects, fired), fired_profile) = if on {
+            let prof = rt.profile.clone();
+            let long_ms = rt.config.long_press_ms;
+            let binding = rt.binding(&key);
+            let out = rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms);
+            if !hit.is_knob && binding.is_some() {
+                rt.pressed_profiles.insert(key.clone(), prof.clone());
+            }
+            (out, prof)
         } else {
-            rt.engine.release(&key)
+            let prof = rt.pressed_profiles.remove(&key).unwrap_or_else(|| rt.profile.clone());
+            (rt.engine.release(&key), prof)
         };
         let held = rt.engine.held_modifiers();
         drop(rt);
@@ -128,11 +156,18 @@ impl Shared {
         if on {
             self.wake.notify_all(); // a long press may have started
         }
-        self.send(&key, effects, &held, fired);
+        self.send(&key, &fired_profile, effects, &held, fired);
     }
 
     /// Hotkeys are posted here and now; other actions go to the executor thread.
-    fn send(&self, key: &str, effects: Vec<Effect>, held: &[crate::keymap::Modifier], fired: Option<Fired>) {
+    fn send(
+        &self,
+        key: &str,
+        profile: &str,
+        effects: Vec<Effect>,
+        held: &[crate::keymap::Modifier],
+        fired: Option<Fired>,
+    ) {
         if effects.is_empty() && fired.is_none() {
             return;
         }
@@ -157,7 +192,15 @@ impl Shared {
                 Fired::HoldStart => "holdStart",
                 Fired::HoldEnd => "holdEnd",
             };
-            let _ = self.app.emit("fired", FiredEvent { binding_key: key.to_string(), what, error });
+            let _ = self.app.emit(
+                "fired",
+                FiredEvent {
+                    binding_key: key.to_string(),
+                    profile: profile.to_string(),
+                    what,
+                    error,
+                },
+            );
         }
     }
 
@@ -175,11 +218,18 @@ impl Shared {
             if due.is_empty() {
                 continue;
             }
+            let due_with_profiles: Vec<(String, String, Effect)> = due
+                .into_iter()
+                .map(|(key, effect)| {
+                    let prof = rt.pressed_profiles.remove(&key).unwrap_or_else(|| rt.profile.clone());
+                    (key, prof, effect)
+                })
+                .collect();
             let held = rt.engine.held_modifiers();
             drop(rt);
             modtap::set_held(&held);
-            for (key, effect) in due {
-                self.send(&key, vec![effect], &held, Some(Fired::LongPress));
+            for (key, prof, effect) in due_with_profiles {
+                self.send(&key, &prof, vec![effect], &held, Some(Fired::LongPress));
             }
             rt = self.lock();
         }
@@ -279,6 +329,7 @@ impl Runtime {
     }
 
     pub fn release_all_keys(&mut self) -> Vec<KeyEvent> {
+        self.pressed_profiles.clear();
         self.engine.release_all()
     }
 }
@@ -352,6 +403,110 @@ mod tests {
         assert!(!released[0].down);
         assert!(rt.engine.held_modifiers().is_empty());
         assert!(rt.release_all_keys().is_empty());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn switching_profile_while_key_is_held_keeps_original_action_until_release() {
+        let dir = std::env::temp_dir().join(format!("padkey-rt-hold-switch-{}", std::process::id()));
+        let (mut rt, _) = Runtime::load(dir.join("config.json"));
+
+        // Common profile: btn.FX holds AltLeft, btn.SEL has a long press (tap KeyA, long KeyB).
+        rt.config.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                press: Some(Action::Key { key: "AltLeft".into(), mods: vec![], hold: true }),
+                ..Default::default()
+            },
+        );
+        rt.config.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.SEL".into(),
+            Binding {
+                press: Some(Action::Key { key: "KeyA".into(), mods: vec![], hold: false }),
+                long_press: Some(Action::Key { key: "KeyB".into(), mods: vec![], hold: false }),
+                ..Default::default()
+            },
+        );
+
+        // App profile ("CLIP STUDIO PAINT"): overrides btn.FX to hold ShiftLeft, btn.SEL to KeyZ, and btn.HOME to KeyP.
+        let mut app_bindings = std::collections::BTreeMap::new();
+        app_bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                press: Some(Action::Key { key: "ShiftLeft".into(), mods: vec![], hold: true }),
+                ..Default::default()
+            },
+        );
+        app_bindings.insert(
+            "fm1/btn.SEL".into(),
+            Binding {
+                press: Some(Action::Key { key: "KeyZ".into(), mods: vec![], hold: false }),
+                ..Default::default()
+            },
+        );
+        app_bindings.insert(
+            "fm1/btn.HOME".into(),
+            Binding {
+                press: Some(Action::Key { key: "KeyP".into(), mods: vec![], hold: false }),
+                ..Default::default()
+            },
+        );
+        rt.config.profiles.push(Profile {
+            id: "app:csp".into(),
+            name: "CLIP STUDIO PAINT".into(),
+            app: Some("CLIP STUDIO PAINT".into()),
+            bindings: app_bindings,
+        });
+
+        let t0 = Instant::now();
+        // 1. Press btn.FX (hold AltLeft) and btn.SEL (pending long press) while in the common profile.
+        rt.profile = rt.resolve_profile_for_app(Some("Finder"));
+        assert_eq!(rt.profile, COMMON_PROFILE);
+        let b_fx = rt.binding("fm1/btn.FX");
+        let (_, fired_fx) = rt.engine.press("fm1/btn.FX", b_fx.as_ref(), false, t0, 300);
+        rt.pressed_profiles.insert("fm1/btn.FX".into(), rt.profile.clone());
+        assert_eq!(fired_fx, Some(Fired::HoldStart));
+        assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
+
+        let b_sel = rt.binding("fm1/btn.SEL");
+        let (eff_sel, fired_sel) = rt.engine.press("fm1/btn.SEL", b_sel.as_ref(), false, t0, 300);
+        rt.pressed_profiles.insert("fm1/btn.SEL".into(), rt.profile.clone());
+        assert!(eff_sel.is_empty() && fired_sel.is_none());
+
+        // 2. While both keys are still held down, the user switches to CLIP STUDIO PAINT and presses btn.HOME.
+        rt.profile = rt.resolve_profile_for_app(Some("CLIP STUDIO PAINT"));
+        assert_eq!(rt.profile, "app:csp");
+        let b_home = rt.binding("fm1/btn.HOME");
+        let (eff_home, fired_home) = rt.engine.press("fm1/btn.HOME", b_home.as_ref(), false, t0 + Duration::from_millis(50), 300);
+        assert_eq!(fired_home, Some(Fired::Press));
+        assert_eq!(eff_home.len(), 1);
+
+        // 3. Releasing btn.FX and btn.SEL in the new app still releases AltLeft and fires KeyA from the original profile.
+        let orig_fx_prof = rt.pressed_profiles.remove("fm1/btn.FX").unwrap();
+        assert_eq!(orig_fx_prof, COMMON_PROFILE);
+        let (rel_fx, fired_rel_fx) = rt.engine.release("fm1/btn.FX");
+        assert_eq!(fired_rel_fx, Some(Fired::HoldEnd));
+        assert_eq!(rel_fx, vec![Effect::Keys(vec![KeyEvent {
+            code: crate::keymap::mac_code("AltLeft").unwrap(),
+            down: false,
+            mods: vec![],
+            modifier_key: true,
+        }])]);
+        assert!(rt.engine.held_modifiers().is_empty());
+
+        let orig_sel_prof = rt.pressed_profiles.remove("fm1/btn.SEL").unwrap();
+        assert_eq!(orig_sel_prof, COMMON_PROFILE);
+        let (rel_sel, fired_rel_sel) = rt.engine.release("fm1/btn.SEL");
+        assert_eq!(fired_rel_sel, Some(Fired::Press));
+        let key_a = crate::keymap::mac_code("KeyA").unwrap();
+        assert_eq!(
+            rel_sel,
+            vec![Effect::Keys(vec![
+                KeyEvent { code: key_a, down: true, mods: vec![], modifier_key: false },
+                KeyEvent { code: key_a, down: false, mods: vec![], modifier_key: false },
+            ])]
+        );
 
         fs::remove_dir_all(&dir).ok();
     }

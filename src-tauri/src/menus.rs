@@ -548,8 +548,7 @@ mod imp {
         url
     }
 
-    /// Returns the display name of the current frontmost application (fast single call to `lsappinfo`).
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
         let front_out = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
         let asn = String::from_utf8_lossy(&front_out.stdout).trim().to_string();
         if asn.is_empty() || !asn.starts_with("ASN:") {
@@ -646,7 +645,7 @@ mod imp {
         app_name_from_path(&full)
     }
 
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.0.is_null() {
             return None;
@@ -713,7 +712,7 @@ mod imp {
 
     const NOT_YET: &str = "この OS ではまだ一覧から選べません";
 
-    pub fn frontmost_app() -> Option<String> {
+    pub fn query_frontmost_app() -> Option<String> {
         None
     }
 
@@ -730,7 +729,27 @@ mod imp {
     }
 }
 
-pub use imp::{app_icon, app_menus, frontmost_app, running_apps};
+pub use imp::{app_icon, app_menus, running_apps};
+
+/// Returns the display name of the current frontmost application, cached for 150 ms so rapid
+/// knob turns or chorded presses do not query the OS on every detent.
+pub fn frontmost_app() -> Option<String> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>,
+    > = std::sync::OnceLock::new();
+    const TTL: std::time::Duration = std::time::Duration::from_millis(150);
+
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    let now = std::time::Instant::now();
+    if let Some((at, ref cached)) = *cache.lock().unwrap_or_else(|p| p.into_inner()) {
+        if now.saturating_duration_since(at) < TTL {
+            return cached.clone();
+        }
+    }
+    let fresh = imp::query_frontmost_app();
+    *cache.lock().unwrap_or_else(|p| p.into_inner()) = Some((now, fresh.clone()));
+    fresh
+}
 
 #[cfg(test)]
 mod tests {
