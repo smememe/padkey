@@ -79,12 +79,14 @@ const backend = tauri ? {
     pickPath: async () => '/Applications/TextEdit.app',
     pickApp: async () => 'Safari',
     exportProfiles: async profileId => {
+      const now = new Date();
+      const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
       const list = profileId ? config.profiles.filter(p => p.id === profileId) : config.profiles;
       const blob = new Blob([JSON.stringify({ format: 'padkey-profiles', version: 1, profiles: list }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = profileId ? `padkey-profile-${list[0]?.name ?? 'profile'}.json` : 'padkey-profiles.json';
+      a.download = profileId ? `padkey-profile-${list[0]?.name ?? 'profile'}-${ymd}.json` : `padkey-profiles-${ymd}.json`;
       a.click();
       URL.revokeObjectURL(url);
       return a.download;

@@ -237,6 +237,7 @@ fn run_export_profiles(
     profile_id: Option<String>,
 ) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let date = today_yyyymmdd();
     let (selected_profiles, default_name, title) = {
         let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(id) = profile_id {
@@ -245,12 +246,12 @@ fn run_export_profiles(
                 .profile(&id)
                 .ok_or_else(|| format!("プロファイルが見つかりません ({id})"))?
                 .clone();
-            let fname = format!("padkey-profile-{}.json", sanitize_filename(&p.name));
+            let fname = format!("padkey-profile-{}-{date}.json", sanitize_filename(&p.name));
             (vec![p], fname, "プロファイルを書き出す")
         } else {
             (
                 rt.config.profiles.clone(),
-                "padkey-profiles.json".to_string(),
+                format!("padkey-profiles-{date}.json"),
                 "すべてのプロファイルを書き出す",
             )
         }
@@ -310,14 +311,39 @@ fn run_import_profiles(app: &tauri::AppHandle, shared: &Shared) -> Result<Option
     Ok(Some(next))
 }
 
+/// Formats a Unix timestamp (seconds) as `YYYYMMDD` in JST (UTC+9) using Howard Hinnant's civil-from-days algorithm.
+fn format_date_yyyymmdd(unix_secs: i64) -> String {
+    let local_secs = unix_secs + 9 * 3600;
+    let z = local_secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; // [0, 399]
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}{m:02}{d:02}")
+}
+
+fn today_yyyymmdd() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_date_yyyymmdd(secs)
+}
+
 /// Exports the current settings to a JSON file chosen by the user. `None` when cancelled.
 fn run_export_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
+    let default_name = format!("padkey-config-{}.json", today_yyyymmdd());
     let picked = app
         .dialog()
         .file()
         .set_title("設定を書き出す")
-        .set_file_name("padkey-config.json")
+        .set_file_name(&default_name)
         .add_filter("JSON", &["json"])
         .blocking_save_file()
         .and_then(|p| p.into_path().ok());
@@ -770,6 +796,8 @@ mod tests {
         let bundle = config::ProfileBundle::new(Config::default().profiles);
         let parsed = parse_imported_profiles(&serde_json::to_string(&bundle).unwrap(), "profiles.json").unwrap();
         assert_eq!(parsed, bundle);
+        // 2026-11-28 00:00:00 JST = 1795791600 Unix seconds
+        assert_eq!(format_date_yyyymmdd(1_795_791_600), "20261128");
     }
 
     #[test]
