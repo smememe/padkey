@@ -99,7 +99,8 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
 
 /// Small JSON kept in the public repository; edited by hand on each release (owner 12-03).
 /// Shape: `{"format":"padkey-latest","version":"0.2.0","url":"https://<shop>.booth.pm/items/<id>"}`.
-const LATEST_MANIFEST_URL: &str = "https://raw.githubusercontent.com/smememe/padkey/main/latest.json";
+const LATEST_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/smememe/padkey/main/latest.json";
 const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 /// Page opened when the manifest gives no usable URL.
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
@@ -150,7 +151,9 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
 
 /// Whether the app may open this URL in the browser: the GitHub repository, a BOOTH page, or note.
 fn is_allowed_external_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if host.contains('@') || host.contains(':') {
         return false;
@@ -163,8 +166,8 @@ fn is_allowed_external_url(url: &str) -> bool {
 
 /// Turns the manifest body into the update state for `current`.
 fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String> {
-    let json: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
     if json.get("format").and_then(|v| v.as_str()) != Some(LATEST_MANIFEST_FORMAT) {
         return Err("最新版の情報の形式が正しくありません (format)".into());
     }
@@ -210,14 +213,21 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
         .output()
         .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
     if !output.status.success() {
-        return Err("アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into());
+        return Err(
+            "アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into(),
+        );
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
     let status = status_str.trim().parse::<u16>().unwrap_or(0);
     if status == 404 {
         // Not published yet (the repository is still private or latest.json is missing).
-        return Ok(UpdateInfo { current, latest: None, has_update: false, url: RELEASES_PAGE_URL.into() });
+        return Ok(UpdateInfo {
+            current,
+            latest: None,
+            has_update: false,
+            url: RELEASES_PAGE_URL.into(),
+        });
     }
     if !(200..300).contains(&status) {
         return Err(format!(
@@ -850,7 +860,10 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
 }
 
 /// Replaces the default About item (to show the copyright) and fills the Help menu.
-fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+fn attach_about_and_help<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
+    menu: &Menu<R>,
+) -> tauri::Result<()> {
     let about = PredefinedMenuItem::about(
         handle,
         Some("PadKey について"),
@@ -865,10 +878,18 @@ fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: 
         }),
     )?;
     let help_item = MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
-    let report_item = MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を知らせる…", true, None::<&str>)?;
+    let report_item = MenuItem::with_id(
+        handle,
+        MENU_REPORT_BUG,
+        "不具合を知らせる…",
+        true,
+        None::<&str>,
+    )?;
     let mut help_menu = None;
     for (i, item) in menu.items()?.into_iter().enumerate() {
-        let tauri::menu::MenuItemKind::Submenu(sub) = item else { continue };
+        let tauri::menu::MenuItemKind::Submenu(sub) = item else {
+            continue;
+        };
         let text = sub.text().unwrap_or_default();
         // On macOS the first submenu is the app menu, whose first item is About.
         if cfg!(target_os = "macos") && i == 0 {
@@ -1114,7 +1135,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             return;
         }
         MENU_HELP | MENU_REPORT_BUG => {
-            let url = if id == MENU_HELP { HELP_URL } else { ISSUES_URL };
+            let url = if id == MENU_HELP {
+                HELP_URL
+            } else {
+                ISSUES_URL
+            };
             if let Err(e) = sender::open_target(url) {
                 eprintln!("could not open {url}: {e}");
             }
@@ -1356,18 +1381,29 @@ mod tests {
         assert!(info.has_update);
         assert_eq!(info.url, "https://padkey.booth.pm/items/1");
 
-        let same = parse_latest_manifest(r#"{"format":"padkey-latest","version":"v0.1.0"}"#, "0.1.0").unwrap();
+        let same =
+            parse_latest_manifest(r#"{"format":"padkey-latest","version":"v0.1.0"}"#, "0.1.0")
+                .unwrap();
         assert!(!same.has_update);
         assert_eq!(same.url, RELEASES_PAGE_URL);
 
-        let evil = r#"{"format":"padkey-latest","version":"9.0.0","url":"https://evil.example/booth.pm"}"#;
-        assert_eq!(parse_latest_manifest(evil, "0.1.0").unwrap().url, RELEASES_PAGE_URL);
+        let evil =
+            r#"{"format":"padkey-latest","version":"9.0.0","url":"https://evil.example/booth.pm"}"#;
+        assert_eq!(
+            parse_latest_manifest(evil, "0.1.0").unwrap().url,
+            RELEASES_PAGE_URL
+        );
         assert!(parse_latest_manifest(r#"{"format":"x","version":"1.0.0"}"#, "0.1.0").is_err());
-        assert!(parse_latest_manifest(r#"{"format":"padkey-latest","version":"abc"}"#, "0.1.0").is_err());
+        assert!(
+            parse_latest_manifest(r#"{"format":"padkey-latest","version":"abc"}"#, "0.1.0")
+                .is_err()
+        );
 
         assert!(is_allowed_external_url("https://booth.pm/ja/items/1"));
         assert!(is_allowed_external_url("https://note.com/someone/n/abc"));
-        assert!(is_allowed_external_url("https://github.com/smememe/padkey/releases"));
+        assert!(is_allowed_external_url(
+            "https://github.com/smememe/padkey/releases"
+        ));
         assert!(!is_allowed_external_url("https://github.com/other/repo"));
         assert!(!is_allowed_external_url("https://booth.pm.evil.example/"));
         assert!(!is_allowed_external_url("https://user@booth.pm/"));
