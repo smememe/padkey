@@ -383,8 +383,7 @@ function renderStage() {
   const swapBtn = $('#swap-mode-btn');
   if (swapBtn) {
     swapBtn.hidden = !inst;
-    swapBtn.setAttribute('aria-pressed', String(state.swapMode));
-    swapBtn.textContent = state.swapMode ? '入れ替えを完了' : 'アクション設定を入れ替え';
+    swapBtn.setAttribute('aria-checked', String(state.swapMode));
   }
   board.classList.toggle('swap-mode', state.swapMode);
   if (!inst) return;
@@ -847,13 +846,7 @@ function renderInspector() {
   const inst = shown();
   const layout = inst && state.layouts[inst.layout];
   const c = layout?.controls.find(x => x.id === state.selectedControl);
-  if (!c) {
-    const p = document.createElement('p');
-    p.className = 'empty-state';
-    p.textContent = '図のボタン・鍵盤・ノブ・パッドを選ぶと、ここで割り当てを設定できます。';
-    box.append(p);
-    return;
-  }
+  if (!c) return;
   const head = document.createElement('div');
   head.className = 'insp-head ' + c.kind;
   head.innerHTML = '<span class="insp-kind"><span class="insp-shape"></span><span class="insp-kind-text"></span></span><span class="insp-name"></span>';
