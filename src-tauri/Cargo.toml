@@ -2,7 +2,7 @@
 name = "padkey"
 version = "0.1.0"
 description = "Turns MIDI pads and keys into shortcuts"
-authors = ["smememe"]
+authors = ["Smeagol Kobayashi"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

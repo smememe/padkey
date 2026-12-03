@@ -103,6 +103,11 @@ const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
 /// note article opened by 「作者を支援する」. Empty until the article is published: the link stays hidden.
 const SUPPORT_URL: &str = "";
+const HELP_URL: &str = "https://github.com/smememe/padkey#readme";
+const ISSUES_URL: &str = "https://github.com/smememe/padkey/issues/new/choose";
+const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nMIT License";
+const MENU_HELP: &str = "help_usage";
+const MENU_REPORT_BUG: &str = "help_report_bug";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -666,6 +671,7 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
     let toggle_log_item = MenuItem::with_id(handle, MENU_TOGGLE_LOG, "受信ログを表示 / 隠す", true, Some("CmdOrCtrl+L"))?;
 
     let menu = Menu::default(handle)?;
+    attach_about_and_help(handle, &menu)?;
     // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
     let mut attached = false;
     for item in menu.items()? {
@@ -725,6 +731,56 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
         menu.insert(&file_menu, pos)?;
     }
     Ok(menu)
+}
+
+/// Replaces the default About item (to show the copyright) and fills the Help menu.
+fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+    let about = PredefinedMenuItem::about(
+        handle,
+        Some("PadKey について"),
+        Some(tauri::menu::AboutMetadata {
+            name: Some("PadKey".into()),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            copyright: Some(COPYRIGHT.into()),
+            authors: Some(vec!["Smeagol Kobayashi".into()]),
+            license: Some("MIT".into()),
+            website: Some(HELP_URL.into()),
+            ..Default::default()
+        }),
+    )?;
+    let help_item = MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
+    let report_item = MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を知らせる…", true, None::<&str>)?;
+    let mut help_menu = None;
+    for (i, item) in menu.items()?.into_iter().enumerate() {
+        let tauri::menu::MenuItemKind::Submenu(sub) = item else { continue };
+        let text = sub.text().unwrap_or_default();
+        // On macOS the first submenu is the app menu, whose first item is About.
+        if cfg!(target_os = "macos") && i == 0 {
+            if sub.items()?.first().is_some() {
+                sub.remove_at(0)?;
+            }
+            sub.insert(&about, 0)?;
+        }
+        if text == "Help" || text == "ヘルプ" {
+            help_menu = Some(sub);
+        }
+    }
+    let help_menu = match help_menu {
+        Some(sub) => sub,
+        None => {
+            let sub = Submenu::new(handle, "ヘルプ", true)?;
+            menu.append(&sub)?;
+            sub
+        }
+    };
+    help_menu.set_text("ヘルプ")?;
+    help_menu.append(&help_item)?;
+    help_menu.append(&report_item)?;
+    if !cfg!(target_os = "macos") {
+        help_menu.append(&PredefinedMenuItem::separator(handle)?)?;
+        help_menu.append(&about)?;
+    }
+    Ok(())
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -911,6 +967,13 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 shared.release_all_keys();
             }
             app.exit(0);
+            return;
+        }
+        MENU_HELP | MENU_REPORT_BUG => {
+            let url = if id == MENU_HELP { HELP_URL } else { ISSUES_URL };
+            if let Err(e) = sender::open_target(url) {
+                eprintln!("could not open {url}: {e}");
+            }
             return;
         }
         MENU_TOGGLE_LOG => {
