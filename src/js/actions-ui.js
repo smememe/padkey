@@ -262,11 +262,11 @@ function menuEditor(action, commit, ctx, inSequence) {
   reloadBtn.type = 'button';
   topRow.append(appPicker, reloadBtn);
 
-  function setSelectedAppDisplay(app) {
+  function setSelectedAppDisplay(app, emptyLabel = '(起動中のアプリがありません)') {
     if (!app) {
       appBtnIcon.removeAttribute('src');
       appBtnIcon.hidden = true;
-      appBtnName.textContent = '(起動中のアプリがありません)';
+      appBtnName.textContent = emptyLabel;
       return;
     }
     appBtnName.textContent = app.name;
@@ -449,10 +449,15 @@ function menuEditor(action, commit, ctx, inSequence) {
       const prefName = ctx.preferredApp?.trim().toLowerCase();
       const targetApp = (preferPid && loadedApps.find(a => a.pid === Number(preferPid)))
         || (prefName && loadedApps.find(a => a.name.trim().toLowerCase() === prefName))
-        || loadedApps[0];
-      setSelectedAppDisplay(targetApp);
+        || null;
+      // No silent default (owner 12-03): picking the frontmost app on its own was startling.
+      setSelectedAppDisplay(targetApp, 'アプリを選ぶ');
       appBtn.disabled = false;
       renderAppList();
+      if (!targetApp) {
+        setStatus('アプリを選んでください');
+        return;
+      }
       await loadMenusFor(targetApp.pid);
     } catch (e) {
       if (seq !== loadSeq) return;
