@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::config::{self, Binding, Config, Instance, Profile, COMMON_PROFILE};
 use crate::actions::Executor;
+use crate::config::{self, Binding, COMMON_PROFILE, Config, Instance, Profile};
 use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
 use crate::menus;
@@ -76,9 +76,10 @@ impl Runtime {
 
     fn resolve_profile_for_app(&self, front_app: Option<&str>) -> String {
         if let Some(app_name) = front_app
-            && let Some(p) = self.config.profile_for_app(app_name) {
-                return p.id.clone();
-            }
+            && let Some(p) = self.config.profile_for_app(app_name)
+        {
+            return p.id.clone();
+        }
         COMMON_PROFILE.into()
     }
 
@@ -108,7 +109,12 @@ impl Shared {
                 },
             );
         }));
-        let shared = Arc::new(Shared { rt: Mutex::new(rt), wake: Condvar::new(), app, executor });
+        let shared = Arc::new(Shared {
+            rt: Mutex::new(rt),
+            wake: Condvar::new(),
+            app,
+            executor,
+        });
         let s = shared.clone();
         thread::Builder::new()
             .name("padkey-long-press".into())
@@ -134,19 +140,26 @@ impl Shared {
         if on {
             rt.profile = rt.resolve_profile_for_app(front_app.as_deref());
         }
-        let Some(hit) = rt.index.find(port_name, channel, note) else { return };
+        let Some(hit) = rt.index.find(port_name, channel, note) else {
+            return;
+        };
         let key = hit.binding_key();
         let ((effects, fired), fired_profile) = if on {
             let prof = rt.profile.clone();
             let long_ms = rt.config.long_press_ms;
             let binding = rt.binding(&key);
-            let out = rt.engine.press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms);
+            let out = rt
+                .engine
+                .press(&key, binding.as_ref(), hit.is_knob, Instant::now(), long_ms);
             if !hit.is_knob && binding.is_some() {
                 rt.pressed_profiles.insert(key.clone(), prof.clone());
             }
             (out, prof)
         } else {
-            let prof = rt.pressed_profiles.remove(&key).unwrap_or_else(|| rt.profile.clone());
+            let prof = rt
+                .pressed_profiles
+                .remove(&key)
+                .unwrap_or_else(|| rt.profile.clone());
             (rt.engine.release(&key), prof)
         };
         let held = rt.engine.held_modifiers();
@@ -211,7 +224,11 @@ impl Shared {
                 None => Duration::from_secs(3600),
             };
             if !wait.is_zero() {
-                rt = self.wake.wait_timeout(rt, wait).unwrap_or_else(|p| p.into_inner()).0;
+                rt = self
+                    .wake
+                    .wait_timeout(rt, wait)
+                    .unwrap_or_else(|p| p.into_inner())
+                    .0;
             }
             let due = rt.engine.tick(Instant::now());
             if due.is_empty() {
@@ -220,7 +237,10 @@ impl Shared {
             let due_with_profiles: Vec<(String, String, Effect)> = due
                 .into_iter()
                 .map(|(key, effect)| {
-                    let prof = rt.pressed_profiles.remove(&key).unwrap_or_else(|| rt.profile.clone());
+                    let prof = rt
+                        .pressed_profiles
+                        .remove(&key)
+                        .unwrap_or_else(|| rt.profile.clone());
                     (key, prof, effect)
                 })
                 .collect();
@@ -234,7 +254,12 @@ impl Shared {
         }
     }
 
-    pub fn set_binding(&self, profile: Option<String>, key: String, binding: Option<Binding>) -> Result<Config, String> {
+    pub fn set_binding(
+        &self,
+        profile: Option<String>,
+        key: String,
+        binding: Option<Binding>,
+    ) -> Result<Config, String> {
         if let Some(b) = &binding {
             config::validate_binding(&key, b)?;
         }
@@ -243,7 +268,10 @@ impl Shared {
         let held = rt.engine.held_modifiers();
         let mut next = rt.config.clone();
         let target_profile = profile.unwrap_or_else(|| COMMON_PROFILE.into());
-        let bindings = &mut next.profile_mut(&target_profile).ok_or("プロファイルが見つかりません")?.bindings;
+        let bindings = &mut next
+            .profile_mut(&target_profile)
+            .ok_or("プロファイルが見つかりません")?
+            .bindings;
         match binding.filter(|b| !b.is_empty()) {
             Some(b) => {
                 bindings.insert(key, b);
@@ -354,14 +382,22 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("padkey-rt-test-{}", std::process::id()));
         let path = dir.join("config.json");
         let mut initial = Config::default();
-        initial.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
-            "fm1/btn.FX".into(),
-            Binding {
-                label: Some("元の設定".into()),
-                press: Some(Action::Key { key: "KeyZ".into(), mods: vec![Modifier::Cmd], hold: false }),
-                ..Default::default()
-            },
-        );
+        initial
+            .profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert(
+                "fm1/btn.FX".into(),
+                Binding {
+                    label: Some("元の設定".into()),
+                    press: Some(Action::Key {
+                        key: "KeyZ".into(),
+                        mods: vec![Modifier::Cmd],
+                        hold: false,
+                    }),
+                    ..Default::default()
+                },
+            );
         config::save(&path, &initial).unwrap();
 
         let (mut rt, problem) = Runtime::load(path.clone());
@@ -380,13 +416,21 @@ mod tests {
         assert_eq!(config::load(&path).unwrap(), initial);
 
         let mut bad_key = initial.clone();
-        bad_key.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
-            "fm1/btn.SEL".into(),
-            Binding {
-                press: Some(Action::Key { key: "UnknownKey".into(), mods: vec![], hold: false }),
-                ..Default::default()
-            },
-        );
+        bad_key
+            .profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert(
+                "fm1/btn.SEL".into(),
+                Binding {
+                    press: Some(Action::Key {
+                        key: "UnknownKey".into(),
+                        mods: vec![],
+                        hold: false,
+                    }),
+                    ..Default::default()
+                },
+            );
         assert!(rt.replace_config(bad_key).is_err());
         assert_eq!(rt.config, initial);
         assert_eq!(config::load(&path).unwrap(), initial);
@@ -396,14 +440,25 @@ mod tests {
 
     #[test]
     fn release_all_keys_drains_held_keys() {
-        let dir = std::env::temp_dir().join(format!("padkey-rt-release-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("padkey-rt-release-test-{}", std::process::id()));
         let path = dir.join("config.json");
         let (mut rt, _) = Runtime::load(path);
         let hold_binding = Binding {
-            press: Some(Action::Key { key: "AltLeft".into(), mods: vec![], hold: true }),
+            press: Some(Action::Key {
+                key: "AltLeft".into(),
+                mods: vec![],
+                hold: true,
+            }),
             ..Default::default()
         };
-        let _ = rt.engine.press("fm1/btn.FX", Some(&hold_binding), false, Instant::now(), 300);
+        let _ = rt.engine.press(
+            "fm1/btn.FX",
+            Some(&hold_binding),
+            false,
+            Instant::now(),
+            300,
+        );
         assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
 
         let released = rt.release_all_keys();
@@ -417,46 +472,79 @@ mod tests {
 
     #[test]
     fn switching_profile_while_key_is_held_keeps_original_action_until_release() {
-        let dir = std::env::temp_dir().join(format!("padkey-rt-hold-switch-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("padkey-rt-hold-switch-{}", std::process::id()));
         let (mut rt, _) = Runtime::load(dir.join("config.json"));
 
         // Common profile: btn.FX holds AltLeft, btn.SEL has a long press (tap KeyA, long KeyB).
-        rt.config.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
-            "fm1/btn.FX".into(),
-            Binding {
-                press: Some(Action::Key { key: "AltLeft".into(), mods: vec![], hold: true }),
-                ..Default::default()
-            },
-        );
-        rt.config.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
-            "fm1/btn.SEL".into(),
-            Binding {
-                press: Some(Action::Key { key: "KeyA".into(), mods: vec![], hold: false }),
-                long_press: Some(Action::Key { key: "KeyB".into(), mods: vec![], hold: false }),
-                ..Default::default()
-            },
-        );
+        rt.config
+            .profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert(
+                "fm1/btn.FX".into(),
+                Binding {
+                    press: Some(Action::Key {
+                        key: "AltLeft".into(),
+                        mods: vec![],
+                        hold: true,
+                    }),
+                    ..Default::default()
+                },
+            );
+        rt.config
+            .profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert(
+                "fm1/btn.SEL".into(),
+                Binding {
+                    press: Some(Action::Key {
+                        key: "KeyA".into(),
+                        mods: vec![],
+                        hold: false,
+                    }),
+                    long_press: Some(Action::Key {
+                        key: "KeyB".into(),
+                        mods: vec![],
+                        hold: false,
+                    }),
+                    ..Default::default()
+                },
+            );
 
         // App profile ("CLIP STUDIO PAINT"): overrides btn.FX to hold ShiftLeft, btn.SEL to KeyZ, and btn.HOME to KeyP.
         let mut app_bindings = std::collections::BTreeMap::new();
         app_bindings.insert(
             "fm1/btn.FX".into(),
             Binding {
-                press: Some(Action::Key { key: "ShiftLeft".into(), mods: vec![], hold: true }),
+                press: Some(Action::Key {
+                    key: "ShiftLeft".into(),
+                    mods: vec![],
+                    hold: true,
+                }),
                 ..Default::default()
             },
         );
         app_bindings.insert(
             "fm1/btn.SEL".into(),
             Binding {
-                press: Some(Action::Key { key: "KeyZ".into(), mods: vec![], hold: false }),
+                press: Some(Action::Key {
+                    key: "KeyZ".into(),
+                    mods: vec![],
+                    hold: false,
+                }),
                 ..Default::default()
             },
         );
         app_bindings.insert(
             "fm1/btn.HOME".into(),
             Binding {
-                press: Some(Action::Key { key: "KeyP".into(), mods: vec![], hold: false }),
+                press: Some(Action::Key {
+                    key: "KeyP".into(),
+                    mods: vec![],
+                    hold: false,
+                }),
                 ..Default::default()
             },
         );
@@ -473,20 +561,30 @@ mod tests {
         assert_eq!(rt.profile, COMMON_PROFILE);
         let b_fx = rt.binding("fm1/btn.FX");
         let (_, fired_fx) = rt.engine.press("fm1/btn.FX", b_fx.as_ref(), false, t0, 300);
-        rt.pressed_profiles.insert("fm1/btn.FX".into(), rt.profile.clone());
+        rt.pressed_profiles
+            .insert("fm1/btn.FX".into(), rt.profile.clone());
         assert_eq!(fired_fx, Some(Fired::HoldStart));
         assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
 
         let b_sel = rt.binding("fm1/btn.SEL");
-        let (eff_sel, fired_sel) = rt.engine.press("fm1/btn.SEL", b_sel.as_ref(), false, t0, 300);
-        rt.pressed_profiles.insert("fm1/btn.SEL".into(), rt.profile.clone());
+        let (eff_sel, fired_sel) = rt
+            .engine
+            .press("fm1/btn.SEL", b_sel.as_ref(), false, t0, 300);
+        rt.pressed_profiles
+            .insert("fm1/btn.SEL".into(), rt.profile.clone());
         assert!(eff_sel.is_empty() && fired_sel.is_none());
 
         // 2. While both keys are still held down, the user switches to CLIP STUDIO PAINT and presses btn.HOME.
         rt.profile = rt.resolve_profile_for_app(Some("CLIP STUDIO PAINT"));
         assert_eq!(rt.profile, "app:csp");
         let b_home = rt.binding("fm1/btn.HOME");
-        let (eff_home, fired_home) = rt.engine.press("fm1/btn.HOME", b_home.as_ref(), false, t0 + Duration::from_millis(50), 300);
+        let (eff_home, fired_home) = rt.engine.press(
+            "fm1/btn.HOME",
+            b_home.as_ref(),
+            false,
+            t0 + Duration::from_millis(50),
+            300,
+        );
         assert_eq!(fired_home, Some(Fired::Press));
         assert_eq!(eff_home.len(), 1);
 
@@ -495,12 +593,15 @@ mod tests {
         assert_eq!(orig_fx_prof, COMMON_PROFILE);
         let (rel_fx, fired_rel_fx) = rt.engine.release("fm1/btn.FX");
         assert_eq!(fired_rel_fx, Some(Fired::HoldEnd));
-        assert_eq!(rel_fx, vec![Effect::Keys(vec![KeyEvent {
-            code: crate::keymap::mac_code("AltLeft").unwrap(),
-            down: false,
-            mods: vec![],
-            modifier_key: true,
-        }])]);
+        assert_eq!(
+            rel_fx,
+            vec![Effect::Keys(vec![KeyEvent {
+                code: crate::keymap::mac_code("AltLeft").unwrap(),
+                down: false,
+                mods: vec![],
+                modifier_key: true,
+            }])]
+        );
         assert!(rt.engine.held_modifiers().is_empty());
 
         let orig_sel_prof = rt.pressed_profiles.remove("fm1/btn.SEL").unwrap();
@@ -511,8 +612,18 @@ mod tests {
         assert_eq!(
             rel_sel,
             vec![Effect::Keys(vec![
-                KeyEvent { code: key_a, down: true, mods: vec![], modifier_key: false },
-                KeyEvent { code: key_a, down: false, mods: vec![], modifier_key: false },
+                KeyEvent {
+                    code: key_a,
+                    down: true,
+                    mods: vec![],
+                    modifier_key: false
+                },
+                KeyEvent {
+                    code: key_a,
+                    down: false,
+                    mods: vec![],
+                    modifier_key: false
+                },
             ])]
         );
 

@@ -12,7 +12,11 @@ pub const OWN_EVENT_MARK: i64 = 0x5044_4B59; // "PDKY"
 /// Menu titles compare without case, surrounding spaces and a trailing "…" / "...".
 pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     fn norm(s: &str) -> String {
-        s.trim().trim_end_matches('…').trim_end_matches("...").trim().to_lowercase()
+        s.trim()
+            .trim_end_matches('…')
+            .trim_end_matches("...")
+            .trim()
+            .to_lowercase()
     }
     norm(actual) == norm(wanted)
 }
@@ -24,9 +28,13 @@ pub fn open_target(target: &str) -> Result<(), String> {
         return Err(format!("見つかりません: {target}"));
     }
     #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("/usr/bin/open").arg(target).status();
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg(target)
+        .status();
     #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("cmd").args(["/C", "start", "", target]).status();
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", target])
+        .status();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let status = std::process::Command::new("xdg-open").arg(target).status();
     match status {
@@ -49,7 +57,9 @@ mod imp {
     use core_foundation::dictionary::CFDictionary;
     use core_foundation::string::{CFString, CFStringRef};
     use core_graphics::display::CGDisplay;
-    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField};
+    use core_graphics::event::{
+        CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField,
+    };
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
 
@@ -58,14 +68,21 @@ mod imp {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
-        fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef) -> bool;
+        fn AXIsProcessTrustedWithOptions(
+            options: core_foundation::dictionary::CFDictionaryRef,
+        ) -> bool;
         fn AXUIElementCreateSystemWide() -> AXUIElementRef;
-        fn AXUIElementCopyAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: *mut CFTypeRef) -> i32;
+        fn AXUIElementCopyAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
         fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> i32;
     }
 
     fn source() -> Result<CGEventSource, String> {
-        CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "入力を作れませんでした (CGEventSource)".to_string())
+        CGEventSource::new(CGEventSourceStateID::HIDSystemState)
+            .map_err(|_| "入力を作れませんでした (CGEventSource)".to_string())
     }
 
     fn flags(mods: &[Modifier]) -> CGEventFlags {
@@ -120,18 +137,33 @@ mod imp {
 
     /// The pointer position (global coordinates).
     pub fn mouse_position() -> Result<(f64, f64), String> {
-        let ev = CGEvent::new(source()?).map_err(|_| "マウスの位置を読めませんでした".to_string())?;
+        let ev =
+            CGEvent::new(source()?).map_err(|_| "マウスの位置を読めませんでした".to_string())?;
         let p = ev.location();
         Ok((p.x, p.y))
     }
 
-    pub fn click(x: f64, y: f64, button: MouseButton, clicks: u8, restore: bool) -> Result<(), String> {
+    pub fn click(
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        clicks: u8,
+        restore: bool,
+    ) -> Result<(), String> {
         let source = source()?;
         let before = if restore { mouse_position().ok() } else { None };
         let at = CGPoint::new(x, y);
         let (down_t, up_t, btn) = match button {
-            MouseButton::Left => (CGEventType::LeftMouseDown, CGEventType::LeftMouseUp, CGMouseButton::Left),
-            MouseButton::Right => (CGEventType::RightMouseDown, CGEventType::RightMouseUp, CGMouseButton::Right),
+            MouseButton::Left => (
+                CGEventType::LeftMouseDown,
+                CGEventType::LeftMouseUp,
+                CGMouseButton::Left,
+            ),
+            MouseButton::Right => (
+                CGEventType::RightMouseDown,
+                CGEventType::RightMouseUp,
+                CGMouseButton::Right,
+            ),
         };
         let mv = CGEvent::new_mouse_event(source.clone(), CGEventType::MouseMoved, at, btn)
             .map_err(|_| "マウスの入力を作れませんでした".to_string())?;
@@ -139,7 +171,8 @@ mod imp {
         thread::sleep(Duration::from_millis(15));
         for n in 1..=clicks.max(1) {
             for t in [down_t, up_t] {
-                let ev = CGEvent::new_mouse_event(source.clone(), t, at, btn).map_err(|_| "マウスの入力を作れませんでした".to_string())?;
+                let ev = CGEvent::new_mouse_event(source.clone(), t, at, btn)
+                    .map_err(|_| "マウスの入力を作れませんでした".to_string())?;
                 ev.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, n as i64);
                 ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_EVENT_MARK);
                 ev.post(CGEventTapLocation::HID);
@@ -147,7 +180,8 @@ mod imp {
             thread::sleep(Duration::from_millis(30));
         }
         if let Some((bx, by)) = before {
-            CGDisplay::warp_mouse_cursor_position(CGPoint::new(bx, by)).map_err(|_| "マウスを元の位置に戻せませんでした".to_string())?;
+            CGDisplay::warp_mouse_cursor_position(CGPoint::new(bx, by))
+                .map_err(|_| "マウスを元の位置に戻せませんでした".to_string())?;
         }
         Ok(())
     }
@@ -165,7 +199,9 @@ mod imp {
         fn attr(&self, name: &str) -> Option<CFType> {
             let mut value: CFTypeRef = std::ptr::null();
             let key = CFString::new(name);
-            let err = unsafe { AXUIElementCopyAttributeValue(self.raw(), key.as_concrete_TypeRef(), &mut value) };
+            let err = unsafe {
+                AXUIElementCopyAttributeValue(self.raw(), key.as_concrete_TypeRef(), &mut value)
+            };
             if err != 0 || value.is_null() {
                 return None;
             }
@@ -177,19 +213,28 @@ mod imp {
         }
 
         fn title(&self) -> String {
-            self.attr("AXTitle").and_then(|v| v.downcast::<CFString>()).map(|s| s.to_string()).unwrap_or_default()
+            self.attr("AXTitle")
+                .and_then(|v| v.downcast::<CFString>())
+                .map(|s| s.to_string())
+                .unwrap_or_default()
         }
 
         fn enabled(&self) -> bool {
-            self.attr("AXEnabled").and_then(|v| v.downcast::<CFBoolean>()).map(bool::from).unwrap_or(true)
+            self.attr("AXEnabled")
+                .and_then(|v| v.downcast::<CFBoolean>())
+                .map(bool::from)
+                .unwrap_or(true)
         }
 
         fn children(&self) -> Vec<Element> {
-            let Some(v) = self.attr("AXChildren") else { return vec![] };
+            let Some(v) = self.attr("AXChildren") else {
+                return vec![];
+            };
             if v.type_of() != CFArray::<CFType>::type_id() {
                 return vec![];
             }
-            let arr: CFArray<CFType> = unsafe { CFArray::wrap_under_get_rule(v.as_CFTypeRef() as CFArrayRef) };
+            let arr: CFArray<CFType> =
+                unsafe { CFArray::wrap_under_get_rule(v.as_CFTypeRef() as CFArrayRef) };
             arr.iter().map(|c| Element(c.clone())).collect()
         }
 
@@ -207,22 +252,40 @@ mod imp {
         if !is_trusted() {
             return Err("アクセシビリティの許可がないため、メニューを操作できません".into());
         }
-        let system = Element(unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) });
-        let app = system.element("AXFocusedApplication").ok_or("いちばん手前のアプリが見つかりません")?;
-        let bar = app.element("AXMenuBar").ok_or("いちばん手前のアプリのメニューバーが見つかりません")?;
+        let system =
+            Element(unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) });
+        let app = system
+            .element("AXFocusedApplication")
+            .ok_or("いちばん手前のアプリが見つかりません")?;
+        let bar = app
+            .element("AXMenuBar")
+            .ok_or("いちばん手前のアプリのメニューバーが見つかりません")?;
         let mut items = bar.children();
         for (depth, wanted) in path.iter().enumerate() {
-            let Some(item) = items.into_iter().find(|i| menu_title_matches(&i.title(), wanted)) else {
-                return Err(format!("メニュー「{}」が見つかりません", path[..=depth].join(" > ")));
+            let Some(item) = items
+                .into_iter()
+                .find(|i| menu_title_matches(&i.title(), wanted))
+            else {
+                return Err(format!(
+                    "メニュー「{}」が見つかりません",
+                    path[..=depth].join(" > ")
+                ));
             };
             if depth + 1 == path.len() {
                 if !item.enabled() {
-                    return Err(format!("メニュー「{}」は今は使えません (灰色)", path.join(" > ")));
+                    return Err(format!(
+                        "メニュー「{}」は今は使えません (灰色)",
+                        path.join(" > ")
+                    ));
                 }
                 return item.press();
             }
             // A menu bar item or submenu item holds its menu as the only child.
-            items = item.children().into_iter().flat_map(|menu| menu.children()).collect();
+            items = item
+                .children()
+                .into_iter()
+                .flat_map(|menu| menu.children())
+                .collect();
         }
         Err("メニューが指定されていません".into())
     }
@@ -234,7 +297,10 @@ mod imp {
     /// Shows the system prompt that leads to Privacy & Security > Accessibility.
     pub fn request_trust() -> bool {
         let key = CFString::new("AXTrustedCheckOptionPrompt");
-        let dict = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
+        let dict = CFDictionary::from_CFType_pairs(&[(
+            key.as_CFType(),
+            CFBoolean::true_value().as_CFType(),
+        )]);
         unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
     }
 }
@@ -249,7 +315,7 @@ mod imp {
     use crate::keymap;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
@@ -261,10 +327,10 @@ mod imp {
         UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
-        KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
-        MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
-        MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY,
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC,
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+        MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, SetCursorPos,
@@ -334,11 +400,18 @@ mod imp {
     /// The pointer position (global screen coordinates).
     pub fn mouse_position() -> Result<(f64, f64), String> {
         let mut pt = POINT::default();
-        unsafe { GetCursorPos(&mut pt) }.map_err(|_| "マウスの位置を読めませんでした".to_string())?;
+        unsafe { GetCursorPos(&mut pt) }
+            .map_err(|_| "マウスの位置を読めませんでした".to_string())?;
         Ok((pt.x as f64, pt.y as f64))
     }
 
-    pub fn click(x: f64, y: f64, button: MouseButton, clicks: u8, restore: bool) -> Result<(), String> {
+    pub fn click(
+        x: f64,
+        y: f64,
+        button: MouseButton,
+        clicks: u8,
+        restore: bool,
+    ) -> Result<(), String> {
         let before = if restore { mouse_position().ok() } else { None };
         unsafe { SetCursorPos(x.round() as i32, y.round() as i32) }
             .map_err(|_| "マウスを移動できませんでした".to_string())?;
@@ -400,11 +473,15 @@ mod imp {
     }
 
     fn element_name(el: &IUIAutomationElement) -> String {
-        unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default()
+        unsafe { el.CurrentName() }
+            .map(|s| s.to_string())
+            .unwrap_or_default()
     }
 
     fn element_enabled(el: &IUIAutomationElement) -> bool {
-        unsafe { el.CurrentIsEnabled() }.map(|b| b.as_bool()).unwrap_or(true)
+        unsafe { el.CurrentIsEnabled() }
+            .map(|b| b.as_bool())
+            .unwrap_or(true)
     }
 
     /// Strips access-key mnemonics such as "ファイル(&F)" or "&File" so "ファイル" / "File" matches.
@@ -446,12 +523,16 @@ mod imp {
         candidates: Vec<IUIAutomationElement>,
         wanted: &str,
     ) -> Option<IUIAutomationElement> {
-        candidates.into_iter().find(|el| win_menu_matches(&element_name(el), wanted))
+        candidates
+            .into_iter()
+            .find(|el| win_menu_matches(&element_name(el), wanted))
     }
 
     fn expand_menu_item(el: &IUIAutomationElement) -> Result<(), String> {
         if let Ok(pat) = unsafe {
-            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
         } {
             let state = unsafe { pat.CurrentExpandCollapseState() };
             if state == Ok(ExpandCollapseState_Collapsed) {
@@ -495,7 +576,9 @@ mod imp {
                 .map_err(|e| format!("メニューを押せませんでした ({e})"));
         }
         if let Ok(pat) = unsafe {
-            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+            el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
         } {
             return unsafe { pat.Expand() }
                 .map_err(|e| format!("メニューを押せませんでした ({e})"));
@@ -609,11 +692,17 @@ mod imp {
 
         for (depth, wanted) in path.iter().enumerate() {
             let Some(item) = find_matching(items, wanted) else {
-                return Err(format!("メニュー「{}」が見つかりません", path[..=depth].join(" > ")));
+                return Err(format!(
+                    "メニュー「{}」が見つかりません",
+                    path[..=depth].join(" > ")
+                ));
             };
             if depth + 1 == path.len() {
                 if !element_enabled(&item) {
-                    return Err(format!("メニュー「{}」は今は使えません (灰色)", path.join(" > ")));
+                    return Err(format!(
+                        "メニュー「{}」は今は使えません (灰色)",
+                        path.join(" > ")
+                    ));
                 }
                 return invoke_menu_item(&item);
             }

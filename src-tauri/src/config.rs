@@ -93,7 +93,9 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         }
         Action::Menu { path } => {
             if path.is_empty() || path.len() > MENU_DEPTH_MAX {
-                return Err(format!("メニューは 1〜{MENU_DEPTH_MAX} 段で指定してください"));
+                return Err(format!(
+                    "メニューは 1〜{MENU_DEPTH_MAX} 段で指定してください"
+                ));
             }
             if path.iter().any(|p| p.trim().is_empty()) {
                 return Err("メニューの名前に空の段があります".into());
@@ -167,7 +169,10 @@ pub struct Binding {
 impl Binding {
     pub fn is_empty(&self) -> bool {
         let blank = |s: &Option<String>| s.as_deref().unwrap_or("").is_empty();
-        blank(&self.label) && blank(&self.long_label) && self.press.is_none() && self.long_press.is_none()
+        blank(&self.label)
+            && blank(&self.long_label)
+            && self.press.is_none()
+            && self.long_press.is_none()
     }
 }
 
@@ -206,10 +211,16 @@ impl ProfileBundle {
             return Err("PadKey のプロファイルファイルではありません".into());
         }
         if self.version > VERSION {
-            return Err(format!("プロファイルファイルの形式が新しすぎます (version {})", self.version));
+            return Err(format!(
+                "プロファイルファイルの形式が新しすぎます (version {})",
+                self.version
+            ));
         }
         if self.version != VERSION {
-            return Err(format!("この版のプロファイルファイルには対応していません (version: {})", self.version));
+            return Err(format!(
+                "この版のプロファイルファイルには対応していません (version: {})",
+                self.version
+            ));
         }
         if self.profiles.is_empty() {
             return Err("プロファイルが 1 つも含まれていません".into());
@@ -230,12 +241,17 @@ pub fn validate_profile(p: &Profile) -> Result<(), String> {
         return Err("プロファイルの ID が空です".into());
     }
     if p.name.trim().is_empty() || p.name.chars().count() > LABEL_MAX {
-        return Err(format!("プロファイル名は 1〜{LABEL_MAX} 文字にしてください"));
+        return Err(format!(
+            "プロファイル名は 1〜{LABEL_MAX} 文字にしてください"
+        ));
     }
     if p.id != COMMON_PROFILE {
         let app = p.app.as_deref().unwrap_or("").trim();
         if app.is_empty() {
-            return Err(format!("プロファイル「{}」の対象アプリが指定されていません", p.name));
+            return Err(format!(
+                "プロファイル「{}」の対象アプリが指定されていません",
+                p.name
+            ));
         }
     }
     for (key, b) in &p.bindings {
@@ -266,7 +282,10 @@ pub fn merge_profiles(existing: &[Profile], incoming: Vec<Profile>) -> Vec<Profi
                     || (!inc_app.is_empty()
                         && normalize_app_id(p.app.as_deref().unwrap_or(&p.name)) == inc_app))
         }) {
-            *slot = Profile { id: slot.id.clone(), ..inc };
+            *slot = Profile {
+                id: slot.id.clone(),
+                ..inc
+            };
         } else {
             out.push(inc);
         }
@@ -299,7 +318,13 @@ impl Default for Config {
             long_press_ms: LONG_PRESS_DEFAULT_MS,
             show_in_dock: false,
             devices: vec![
-                Instance { id: "fm1".into(), layout: "fm1".into(), name: "FM-1".into(), shift: 0, channel: None },
+                Instance {
+                    id: "fm1".into(),
+                    layout: "fm1".into(),
+                    name: "FM-1".into(),
+                    shift: 0,
+                    channel: None,
+                },
                 Instance {
                     id: "smc-1".into(),
                     layout: "smc-pad-pocket".into(),
@@ -346,11 +371,15 @@ impl Config {
     /// if the app-specific profile defines a non-empty binding for `key`, replaces the control's
     /// binding with it; otherwise falls back to the common profile (`common`).
     pub fn effective_binding(&self, active_profile_id: &str, key: &str) -> Option<Binding> {
-        let common = self.profile(COMMON_PROFILE).and_then(|p| p.bindings.get(key));
+        let common = self
+            .profile(COMMON_PROFILE)
+            .and_then(|p| p.bindings.get(key));
         if active_profile_id == COMMON_PROFILE {
             return common.cloned();
         }
-        let specific = self.profile(active_profile_id).and_then(|p| p.bindings.get(key));
+        let specific = self
+            .profile(active_profile_id)
+            .and_then(|p| p.bindings.get(key));
         match (specific, common) {
             (Some(s), _) if !s.is_empty() => Some(s.clone()),
             (_, Some(c)) => Some(c.clone()),
@@ -361,13 +390,22 @@ impl Config {
     /// Checks everything a hand-edited or old file could get wrong. Returns a message for the user.
     pub fn validate(&self) -> Result<(), String> {
         if self.format != FORMAT {
-            return Err(format!("PadKey の設定ファイルではありません (format: {})", self.format));
+            return Err(format!(
+                "PadKey の設定ファイルではありません (format: {})",
+                self.format
+            ));
         }
         if self.version != VERSION {
-            return Err(format!("この版の設定ファイルには対応していません (version: {})", self.version));
+            return Err(format!(
+                "この版の設定ファイルには対応していません (version: {})",
+                self.version
+            ));
         }
         if !(150..=2000).contains(&self.long_press_ms) {
-            return Err(format!("長押しの時間は 150〜2000 ミリ秒にしてください ({})", self.long_press_ms));
+            return Err(format!(
+                "長押しの時間は 150〜2000 ミリ秒にしてください ({})",
+                self.long_press_ms
+            ));
         }
         if self.profile(COMMON_PROFILE).is_none() {
             return Err("共通プロファイルがありません".into());
@@ -420,7 +458,9 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
             return Err(format!("{key}: ノブには長押しを設定できません"));
         }
         if b.press.as_ref().is_some_and(Action::is_hold) {
-            return Err(format!("{key}: 長押しを使うときは、タップの操作を「押し続ける」にできません"));
+            return Err(format!(
+                "{key}: 長押しを使うときは、タップの操作を「押し続ける」にできません"
+            ));
         }
         if b.long_press.as_ref().is_some_and(Action::is_hold) {
             return Err(format!("{key}: 長押しの操作は「押し続ける」にできません"));
@@ -433,10 +473,19 @@ pub fn load(path: &Path) -> Result<Config, String> {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
-        Err(e) => return Err(format!("設定ファイルを読めませんでした ({}): {e}", path.display())),
+        Err(e) => {
+            return Err(format!(
+                "設定ファイルを読めませんでした ({}): {e}",
+                path.display()
+            ));
+        }
     };
-    let config: Config =
-        serde_json::from_str(&text).map_err(|e| format!("設定ファイルの形が正しくありません ({}): {e}", path.display()))?;
+    let config: Config = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "設定ファイルの形が正しくありません ({}): {e}",
+            path.display()
+        )
+    })?;
     config.validate()?;
     Ok(config)
 }
@@ -444,12 +493,16 @@ pub fn load(path: &Path) -> Result<Config, String> {
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
     config.validate()?;
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
+        fs::create_dir_all(dir)
+            .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
     }
-    let json = serde_json::to_string_pretty(config).map_err(|e| format!("設定を書き出せませんでした: {e}"))?;
+    let json = serde_json::to_string_pretty(config)
+        .map_err(|e| format!("設定を書き出せませんでした: {e}"))?;
     let tmp: PathBuf = path.with_extension("json.tmp");
-    fs::write(&tmp, json + "\n").map_err(|e| format!("設定を保存できませんでした ({}): {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("設定を保存できませんでした ({}): {e}", path.display()))?;
+    fs::write(&tmp, json + "\n")
+        .map_err(|e| format!("設定を保存できませんでした ({}): {e}", tmp.display()))?;
+    fs::rename(&tmp, path)
+        .map_err(|e| format!("設定を保存できませんでした ({}): {e}", path.display()))?;
     Ok(())
 }
 
@@ -458,7 +511,11 @@ mod tests {
     use super::*;
 
     fn key(k: &str, hold: bool) -> Action {
-        Action::Key { key: k.into(), mods: vec![Modifier::Cmd], hold }
+        Action::Key {
+            key: k.into(),
+            mods: vec![Modifier::Cmd],
+            hold,
+        }
     }
 
     #[test]
@@ -477,43 +534,112 @@ mod tests {
         assert_eq!(from_old, c);
 
         // `showInDock: true` round-trips cleanly.
-        let with_dock = Config { show_in_dock: true, ..Default::default() };
-        let back_dock: Config = serde_json::from_str(&serde_json::to_string(&with_dock).unwrap()).unwrap();
+        let with_dock = Config {
+            show_in_dock: true,
+            ..Default::default()
+        };
+        let back_dock: Config =
+            serde_json::from_str(&serde_json::to_string(&with_dock).unwrap()).unwrap();
         assert!(back_dock.show_in_dock);
     }
 
     #[test]
     fn rules() {
-        let ok = Binding { label: Some("取り消し".into()), press: Some(key("KeyZ", false)), long_label: Some("別名で保存".into()), long_press: Some(key("KeyS", false)) };
+        let ok = Binding {
+            label: Some("取り消し".into()),
+            press: Some(key("KeyZ", false)),
+            long_label: Some("別名で保存".into()),
+            long_press: Some(key("KeyS", false)),
+        };
         validate_binding("fm1/btn.FX", &ok).unwrap();
-        let hold_and_long = Binding { press: Some(key("KeyZ", true)), long_press: Some(key("KeyS", false)), ..Default::default() };
+        let hold_and_long = Binding {
+            press: Some(key("KeyZ", true)),
+            long_press: Some(key("KeyS", false)),
+            ..Default::default()
+        };
         assert!(validate_binding("fm1/btn.FX", &hold_and_long).is_err());
-        let knob_long = Binding { press: Some(key("KeyZ", false)), long_press: Some(key("KeyS", false)), ..Default::default() };
+        let knob_long = Binding {
+            press: Some(key("KeyZ", false)),
+            long_press: Some(key("KeyS", false)),
+            ..Default::default()
+        };
         assert!(validate_binding("fm1/knob.KNOB1:cw", &knob_long).is_err());
-        let knob_hold = Binding { press: Some(key("KeyZ", true)), ..Default::default() };
+        let knob_hold = Binding {
+            press: Some(key("KeyZ", true)),
+            ..Default::default()
+        };
         assert!(validate_binding("fm1/knob.KNOB1:cw", &knob_hold).is_err());
-        let bad_key = Binding { press: Some(key("Nope", false)), ..Default::default() };
+        let bad_key = Binding {
+            press: Some(key("Nope", false)),
+            ..Default::default()
+        };
         assert!(validate_binding("fm1/btn.FX", &bad_key).is_err());
     }
 
     #[test]
     fn other_actions() {
-        let menu = Action::Menu { path: vec!["レイヤー".into(), "新規レイヤー".into()] };
+        let menu = Action::Menu {
+            path: vec!["レイヤー".into(), "新規レイヤー".into()],
+        };
         let seq = Action::Sequence {
-            steps: vec![key("KeyA", false), Action::Wait { ms: 200 }, Action::Text { text: "こんにちは".into() }, menu.clone()],
+            steps: vec![
+                key("KeyA", false),
+                Action::Wait { ms: 200 },
+                Action::Text {
+                    text: "こんにちは".into(),
+                },
+                menu.clone(),
+            ],
         };
         validate_action(&seq, false).unwrap();
         assert!(validate_action(&Action::Wait { ms: 100 }, false).is_err());
         assert!(validate_action(&Action::Menu { path: vec![] }, false).is_err());
-        assert!(validate_action(&Action::Sequence { steps: vec![seq.clone()] }, false).is_err());
-        assert!(validate_action(&Action::Sequence { steps: vec![key("KeyA", true)] }, false).is_err());
-        validate_action(&Action::Open { target: "/Applications/TextEdit.app".into() }, false).unwrap();
+        assert!(
+            validate_action(
+                &Action::Sequence {
+                    steps: vec![seq.clone()]
+                },
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            validate_action(
+                &Action::Sequence {
+                    steps: vec![key("KeyA", true)]
+                },
+                false
+            )
+            .is_err()
+        );
+        validate_action(
+            &Action::Open {
+                target: "/Applications/TextEdit.app".into(),
+            },
+            false,
+        )
+        .unwrap();
         assert!(validate_action(&Action::Open { target: " ".into() }, false).is_err());
-        let mouse = Action::Mouse { x: 10.0, y: 20.0, button: MouseButton::Left, clicks: 2, restore: true };
+        let mouse = Action::Mouse {
+            x: 10.0,
+            y: 20.0,
+            button: MouseButton::Left,
+            clicks: 2,
+            restore: true,
+        };
         validate_action(&mouse, false).unwrap();
         // The JSON shape the window sends.
         let parsed: Action = serde_json::from_str(r#"{"type":"mouse","x":1,"y":2}"#).unwrap();
-        assert_eq!(parsed, Action::Mouse { x: 1.0, y: 2.0, button: MouseButton::Left, clicks: 1, restore: false });
+        assert_eq!(
+            parsed,
+            Action::Mouse {
+                x: 1.0,
+                y: 2.0,
+                button: MouseButton::Left,
+                clicks: 1,
+                restore: false
+            }
+        );
     }
 
     #[test]
@@ -523,7 +649,10 @@ mod tests {
         let mut c = Config::default();
         c.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
             "fm1/btn.FX".into(),
-            Binding { press: Some(key("KeyZ", false)), ..Default::default() },
+            Binding {
+                press: Some(key("KeyZ", false)),
+                ..Default::default()
+            },
         );
         save(&path, &c).unwrap();
         assert_eq!(load(&path).unwrap(), c);
@@ -568,25 +697,36 @@ mod tests {
         c.validate().unwrap();
 
         assert_eq!(
-            c.profile_for_app("/Applications/CLIP STUDIO PAINT.app").map(|p| p.id.as_str()),
+            c.profile_for_app("/Applications/CLIP STUDIO PAINT.app")
+                .map(|p| p.id.as_str()),
             Some("app:clip-studio-paint")
         );
         assert_eq!(
-            c.profile_for_app("CLIP STUDIO PAINT.exe").map(|p| p.id.as_str()),
+            c.profile_for_app("CLIP STUDIO PAINT.exe")
+                .map(|p| p.id.as_str()),
             Some("app:clip-studio-paint")
         );
         assert!(c.profile_for_app("Finder").is_none());
 
         // Overridden control uses app profile; non-overridden control inherits common profile.
         assert_eq!(
-            c.effective_binding("app:clip-studio-paint", "fm1/btn.FX").unwrap().label.as_deref(),
+            c.effective_binding("app:clip-studio-paint", "fm1/btn.FX")
+                .unwrap()
+                .label
+                .as_deref(),
             Some("クリスタ専用")
         );
         assert_eq!(
-            c.effective_binding("app:clip-studio-paint", "fm1/btn.SEL").unwrap().label.as_deref(),
+            c.effective_binding("app:clip-studio-paint", "fm1/btn.SEL")
+                .unwrap()
+                .label
+                .as_deref(),
             Some("共通の保存")
         );
-        assert!(c.effective_binding("app:clip-studio-paint", "fm1/btn.HOME").is_none());
+        assert!(
+            c.effective_binding("app:clip-studio-paint", "fm1/btn.HOME")
+                .is_none()
+        );
     }
 
     #[test]
@@ -599,7 +739,11 @@ mod tests {
         };
         common.bindings.insert(
             "fm1/btn.FX".into(),
-            Binding { label: Some("取り消し".into()), press: Some(key("KeyZ", false)), ..Default::default() },
+            Binding {
+                label: Some("取り消し".into()),
+                press: Some(key("KeyZ", false)),
+                ..Default::default()
+            },
         );
         let csp = Profile {
             id: "app:clip-studio-paint".into(),
@@ -619,10 +763,22 @@ mod tests {
         let mut csp_updated = csp.clone();
         csp_updated.bindings.insert(
             "fm1/key.53".into(),
-            Binding { label: Some("Gペン".into()), press: Some(key("KeyP", false)), ..Default::default() },
+            Binding {
+                label: Some("Gペン".into()),
+                press: Some(key("KeyP", false)),
+                ..Default::default()
+            },
         );
         let merged2 = merge_profiles(&merged, vec![csp_updated]);
         assert_eq!(merged2.len(), 2);
-        assert_eq!(merged2[1].bindings.get("fm1/key.53").unwrap().label.as_deref(), Some("Gペン"));
+        assert_eq!(
+            merged2[1]
+                .bindings
+                .get("fm1/key.53")
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("Gペン")
+        );
     }
 }

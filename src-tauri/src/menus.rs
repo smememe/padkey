@@ -139,16 +139,18 @@ pub fn parse_lsappinfo_with_paths(
             }
             if e.bundle_path.is_none()
                 && let Some(rest) = trimmed.strip_prefix("bundle path=\"")
-                    && let Some(end) = rest.find('"') {
-                        let p = rest[..end].trim();
-                        if p.ends_with(".app") {
-                            e.bundle_path = Some(p.to_string());
-                        }
-                    }
-            if e.pid.is_none()
-                && let Some(pid) = parse_pid_field(trimmed) {
-                    e.pid = Some(pid);
+                && let Some(end) = rest.find('"')
+            {
+                let p = rest[..end].trim();
+                if p.ends_with(".app") {
+                    e.bundle_path = Some(p.to_string());
                 }
+            }
+            if e.pid.is_none()
+                && let Some(pid) = parse_pid_field(trimmed)
+            {
+                e.pid = Some(pid);
+            }
         }
     }
     if let Some(e) = current.take() {
@@ -215,7 +217,11 @@ fn parse_list_header(trimmed: &str) -> Option<(String, String)> {
     let asn_pos = after_quote.rfind("\" ASN:")?;
     let name = after_quote[..asn_pos].to_string();
     let asn_part = &after_quote[asn_pos + 2..];
-    let asn = asn_part.split_whitespace().next()?.trim_end_matches(':').to_string();
+    let asn = asn_part
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(':')
+        .to_string();
     Some((name, asn))
 }
 
@@ -273,10 +279,11 @@ pub fn clean_win_menu_title(raw: &str) -> String {
         while let Some(start) = s.find(open) {
             let after = &s[start + open.len()..];
             if let Some(end) = after.find(close)
-                && end <= 4 {
-                    s.replace_range(start..start + open.len() + end + close.len(), "");
-                    continue;
-                }
+                && end <= 4
+            {
+                s.replace_range(start..start + open.len() + end + close.len(), "");
+                continue;
+            }
             break;
         }
     }
@@ -366,8 +373,11 @@ mod imp {
             let res = (|| -> Option<String> {
                 let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
                     std::mem::transmute(objc_msgSend as *const ());
-                let msg1: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
+                let msg1: unsafe extern "C" fn(
+                    *mut c_void,
+                    *mut c_void,
+                    *mut c_void,
+                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
                 let msg_cg: unsafe extern "C" fn(
                     *mut c_void,
                     *mut c_void,
@@ -395,13 +405,20 @@ mod imp {
                     return None;
                 }
                 let cf_path = CFString::new(app_path);
-                let ns_img = msg1(ws, sel(c"iconForFile:"), cf_path.as_concrete_TypeRef() as *mut c_void);
+                let ns_img = msg1(
+                    ws,
+                    sel(c"iconForFile:"),
+                    cf_path.as_concrete_TypeRef() as *mut c_void,
+                );
                 if ns_img.is_null() {
                     return None;
                 }
                 let mut rect = NSRect {
                     origin: NSPoint { x: 0.0, y: 0.0 },
-                    size: NSSize { width: 32.0, height: 32.0 },
+                    size: NSSize {
+                        width: 32.0,
+                        height: 32.0,
+                    },
                 };
                 let cg_img = msg_cg(
                     ns_img,
@@ -485,11 +502,7 @@ mod imp {
                 }
                 let cf_str = CFString::wrap_under_get_rule(ns_name as CFStringRef);
                 let name = cf_str.to_string().trim().to_string();
-                if name.is_empty() {
-                    None
-                } else {
-                    Some(name)
-                }
+                if name.is_empty() { None } else { Some(name) }
             })();
             objc_autoreleasePoolPop(pool);
             res
@@ -581,9 +594,11 @@ mod imp {
         Ok(out)
     }
 
-    fn icon_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Option<String>>> {
-        static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> =
-            std::sync::OnceLock::new();
+    fn icon_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, Option<String>>>
+    {
+        static CACHE: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
+        > = std::sync::OnceLock::new();
         CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
     }
 
@@ -598,16 +613,21 @@ mod imp {
                 if let Ok(out) = Command::new("/usr/libexec/PlistBuddy")
                     .args(["-c", &format!("Print :{key}"), &plist.display().to_string()])
                     .output()
-                    && out.status.success() {
-                        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                        if !raw.is_empty() {
-                            let fname = if raw.ends_with(".icns") { raw } else { format!("{raw}.icns") };
-                            let candidate = res_dir.join(&fname);
-                            if candidate.is_file() {
-                                return Some(candidate);
-                            }
+                    && out.status.success()
+                {
+                    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    if !raw.is_empty() {
+                        let fname = if raw.ends_with(".icns") {
+                            raw
+                        } else {
+                            format!("{raw}.icns")
+                        };
+                        let candidate = res_dir.join(&fname);
+                        if candidate.is_file() {
+                            return Some(candidate);
                         }
                     }
+                }
             }
         }
         for fallback in ["AppIcon.icns", "icon.icns"] {
@@ -616,14 +636,17 @@ mod imp {
                 return Some(p);
             }
         }
-        std::fs::read_dir(&res_dir).ok()?.flatten().find_map(|entry| {
-            let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) == Some("icns") {
-                Some(p)
-            } else {
-                None
-            }
-        })
+        std::fs::read_dir(&res_dir)
+            .ok()?
+            .flatten()
+            .find_map(|entry| {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) == Some("icns") {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
     }
 
     fn convert_icns_to_data_url(icns_path: &std::path::Path) -> Option<String> {
@@ -662,7 +685,12 @@ mod imp {
 
     fn icon_for_bundle_path(bundle_path: &str) -> Option<String> {
         let key = format!("bundle:{bundle_path}");
-        if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
+        if let Some(cached) = icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+            .cloned()
+        {
             return cached;
         }
         // Fast in-process extraction via NSWorkspace (handles .icns, Assets.car, and bundle icons in <1ms),
@@ -671,7 +699,10 @@ mod imp {
             let icns = resolve_icns_in_bundle(std::path::Path::new(bundle_path));
             icns.as_deref().and_then(convert_icns_to_data_url)
         });
-        icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
+        icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, url.clone());
         url
     }
 
@@ -699,7 +730,11 @@ mod imp {
                 return Some(direct);
             }
         }
-        fn search_dir(dir: &std::path::Path, target_lower: &str, depth: usize) -> Option<std::path::PathBuf> {
+        fn search_dir(
+            dir: &std::path::Path,
+            target_lower: &str,
+            depth: usize,
+        ) -> Option<std::path::PathBuf> {
             if depth == 0 {
                 return None;
             }
@@ -713,9 +748,10 @@ mod imp {
                     return Some(p);
                 }
                 if !fname.ends_with(".app")
-                    && let Some(found) = search_dir(&p, target_lower, depth - 1) {
-                        return Some(found);
-                    }
+                    && let Some(found) = search_dir(&p, target_lower, depth - 1)
+                {
+                    return Some(found);
+                }
             }
             None
         }
@@ -729,9 +765,10 @@ mod imp {
             let list_str = String::from_utf8_lossy(&list_out.stdout);
             for (info, bpath) in parse_lsappinfo_with_paths("", &list_str, -1) {
                 if info.name.eq_ignore_ascii_case(clean)
-                    && let Some(bp) = bpath {
-                        return Some(std::path::PathBuf::from(bp));
-                    }
+                    && let Some(bp) = bpath
+                {
+                    return Some(std::path::PathBuf::from(bp));
+                }
             }
         }
         None
@@ -740,7 +777,12 @@ mod imp {
     /// Returns a 32x32 PNG data URL (`data:image/png;base64,...`) for an application name or bundle path.
     pub fn app_icon(app_name: &str) -> Option<String> {
         let key = format!("name:{}", app_name.trim().to_lowercase());
-        if let Some(cached) = icon_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
+        if let Some(cached) = icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+            .cloned()
+        {
             return cached;
         }
         let bundle = find_bundle_for_name(app_name);
@@ -748,7 +790,10 @@ mod imp {
             .as_ref()
             .and_then(|b| b.to_str())
             .and_then(icon_for_bundle_path);
-        icon_cache().lock().unwrap_or_else(|p| p.into_inner()).insert(key, url.clone());
+        icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, url.clone());
         url
     }
 
@@ -756,8 +801,13 @@ mod imp {
         if let Some(name) = nsworkspace_frontmost_app() {
             return Some(name);
         }
-        let front_out = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
-        let asn = String::from_utf8_lossy(&front_out.stdout).trim().to_string();
+        let front_out = Command::new("/usr/bin/lsappinfo")
+            .arg("front")
+            .output()
+            .ok()?;
+        let asn = String::from_utf8_lossy(&front_out.stdout)
+            .trim()
+            .to_string();
         if asn.is_empty() || !asn.starts_with("ASN:") {
             return None;
         }
@@ -808,9 +858,9 @@ mod imp {
             return Err("アプリのメニューバーを読み取れませんでした".into());
         }
         let app = Element(unsafe { CFType::wrap_under_create_rule(raw_app) });
-        let bar = app
-            .element("AXMenuBar")
-            .ok_or("このアプリのメニューバーが見つかりません (アプリが起動しているか確かめてください)")?;
+        let bar = app.element("AXMenuBar").ok_or(
+            "このアプリのメニューバーが見つかりません (アプリが起動しているか確かめてください)",
+        )?;
         let raw = read_raw_items(bar.children(), 1);
         let tree = clean_menu_tree(raw, 1, MENU_DEPTH_MAX);
         if tree.is_empty() {
@@ -828,14 +878,13 @@ mod imp {
     use std::time::Duration;
 
     use crate::config::MENU_DEPTH_MAX;
-    use windows::core::{BOOL, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
@@ -847,9 +896,10 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuState, GetMenuStringW,
-        GetSubMenu, GetWindowThreadProcessId, IsWindowVisible, HMENU, MF_BYPOSITION, MF_DISABLED,
+        GetSubMenu, GetWindowThreadProcessId, HMENU, IsWindowVisible, MF_BYPOSITION, MF_DISABLED,
         MF_GRAYED, MF_SEPARATOR,
     };
+    use windows::core::{BOOL, PWSTR};
 
     fn app_name_for_pid(pid: u32) -> Option<String> {
         if pid == 0 {
@@ -859,7 +909,12 @@ mod imp {
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok = unsafe {
-            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+            QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
         };
         let _ = unsafe { CloseHandle(handle) };
         ok.ok()?;
@@ -936,11 +991,16 @@ mod imp {
             }
             if let Some(name) = app_name_for_pid(pid) {
                 let lower = name.to_lowercase();
-                if lower == "padkey" || lower == "applicationframehost" || lower == "textinputhost" {
+                if lower == "padkey" || lower == "applicationframehost" || lower == "textinputhost"
+                {
                     continue;
                 }
                 if seen_names.insert(lower) {
-                    out.push(AppInfo { pid: pid as i32, name, icon: None });
+                    out.push(AppInfo {
+                        pid: pid as i32,
+                        name,
+                        icon: None,
+                    });
                 }
             }
         }
@@ -1056,7 +1116,8 @@ mod imp {
         }) else {
             return vec![];
         };
-        let was_collapsed = unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Collapsed);
+        let was_collapsed =
+            unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Collapsed);
         if was_collapsed {
             if unsafe { pat.Expand() }.is_err() {
                 return vec![];
@@ -1064,16 +1125,17 @@ mod imp {
             thread::sleep(Duration::from_millis(25));
         }
 
-        let mut found: Vec<IUIAutomationElement> = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
-            .map(collect_elements)
-            .unwrap_or_default()
-            .iter()
-            .flat_map(|m| {
-                unsafe { m.FindAll(TreeScope_Children, item_cond) }
-                    .map(collect_elements)
-                    .unwrap_or_default()
-            })
-            .collect();
+        let mut found: Vec<IUIAutomationElement> =
+            unsafe { item.FindAll(TreeScope_Children, menu_cond) }
+                .map(collect_elements)
+                .unwrap_or_default()
+                .iter()
+                .flat_map(|m| {
+                    unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                        .map(collect_elements)
+                        .unwrap_or_default()
+                })
+                .collect();
 
         if found.is_empty() {
             if let Ok(root) = unsafe { uia.GetRootElement() } {
@@ -1088,7 +1150,9 @@ mod imp {
             }
         }
 
-        if was_collapsed && unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded) {
+        if was_collapsed
+            && unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
+        {
             let _ = unsafe { pat.Collapse() };
         }
         found
@@ -1099,7 +1163,7 @@ mod imp {
         items: Vec<IUIAutomationElement>,
         menu_cond: &IUIAutomationCondition,
         item_cond: &IUIAutomationCondition,
-         depth: usize,
+        depth: usize,
     ) -> Vec<MenuNode> {
         if depth > MENU_DEPTH_MAX {
             return vec![];
@@ -1110,7 +1174,9 @@ mod imp {
             if ctrl_type == UIA_SeparatorControlTypeId.0 {
                 continue;
             }
-            let raw_name = unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
+            let raw_name = unsafe { el.CurrentName() }
+                .map(|s| s.to_string())
+                .unwrap_or_default();
             let title = clean_win_menu_title(&raw_name);
             if title.is_empty() {
                 continue;
@@ -1118,7 +1184,9 @@ mod imp {
             if depth == 1 && (title.eq_ignore_ascii_case("system") || title == "システム") {
                 continue;
             }
-            let enabled = unsafe { el.CurrentIsEnabled() }.map(|b| b.as_bool()).unwrap_or(true);
+            let enabled = unsafe { el.CurrentIsEnabled() }
+                .map(|b| b.as_bool())
+                .unwrap_or(true);
             let children = if depth < MENU_DEPTH_MAX {
                 let sub = uia_child_menu_items(uia, &el, menu_cond, item_cond);
                 if sub.is_empty() {
@@ -1154,7 +1222,9 @@ mod imp {
         let top_items: Vec<IUIAutomationElement> = bars
             .iter()
             .filter(|b| {
-                let name = unsafe { b.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
+                let name = unsafe { b.CurrentName() }
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
                 !name.eq_ignore_ascii_case("system") && name != "システム"
             })
             .flat_map(|b| {
@@ -1172,7 +1242,10 @@ mod imp {
         }
         let hwnds = visible_windows_for_pid(pid as u32);
         if hwnds.is_empty() {
-            return Err("このアプリのウィンドウが見つかりません (アプリが起動しているか確かめてください)".into());
+            return Err(
+                "このアプリのウィンドウが見つかりません (アプリが起動しているか確かめてください)"
+                    .into(),
+            );
         }
 
         // 1. Try standard Win32 HMENU first on each visible top-level window of the process.
@@ -1284,8 +1357,16 @@ mod tests {
         assert_eq!(
             apps,
             vec![
-                AppInfo { pid: 1234, name: "メモ".into(), icon: None },
-                AppInfo { pid: 660, name: "Finder".into(), icon: None },
+                AppInfo {
+                    pid: 1234,
+                    name: "メモ".into(),
+                    icon: None
+                },
+                AppInfo {
+                    pid: 660,
+                    name: "Finder".into(),
+                    icon: None
+                },
             ]
         );
         assert_eq!(base64_encode(b"PadKey"), "UGFkS2V5");
@@ -1297,15 +1378,31 @@ mod tests {
             MenuNode {
                 title: "Apple".into(),
                 enabled: true,
-                children: vec![MenuNode { title: "この Mac について".into(), enabled: true, children: vec![] }],
+                children: vec![MenuNode {
+                    title: "この Mac について".into(),
+                    enabled: true,
+                    children: vec![],
+                }],
             },
             MenuNode {
                 title: "ファイル".into(),
                 enabled: true,
                 children: vec![
-                    MenuNode { title: "新規".into(), enabled: true, children: vec![] },
-                    MenuNode { title: "".into(), enabled: false, children: vec![] },
-                    MenuNode { title: "保存".into(), enabled: false, children: vec![] },
+                    MenuNode {
+                        title: "新規".into(),
+                        enabled: true,
+                        children: vec![],
+                    },
+                    MenuNode {
+                        title: "".into(),
+                        enabled: false,
+                        children: vec![],
+                    },
+                    MenuNode {
+                        title: "保存".into(),
+                        enabled: false,
+                        children: vec![],
+                    },
                 ],
             },
         ];
@@ -1352,7 +1449,10 @@ mod tests {
             Some("Finder".into())
         );
         assert_eq!(clean_win_menu_title("ファイル(&F)"), "ファイル");
-        assert_eq!(clean_win_menu_title("新規レイヤー（&N）...\tCtrl+Shift+N"), "新規レイヤー...");
+        assert_eq!(
+            clean_win_menu_title("新規レイヤー（&N）...\tCtrl+Shift+N"),
+            "新規レイヤー..."
+        );
         assert_eq!(clean_win_menu_title("&Save && Exit"), "Save & Exit");
     }
 
@@ -1372,9 +1472,24 @@ mod tests {
             csp_icon.as_deref().map(str::len).unwrap_or(0),
             ps_icon.as_deref().map(str::len).unwrap_or(0),
         );
-        assert!(finder_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
-        assert!(csp_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
-        assert!(ps_icon.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert!(
+            finder_icon
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("data:image/png;base64,")
+        );
+        assert!(
+            csp_icon
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("data:image/png;base64,")
+        );
+        assert!(
+            ps_icon
+                .as_deref()
+                .unwrap_or("")
+                .starts_with("data:image/png;base64,")
+        );
         assert!(front.is_some());
     }
 }

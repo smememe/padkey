@@ -46,7 +46,13 @@ pub fn run(action: &Action) -> Result<(), String> {
     match action {
         Action::Key { .. } => sender::post(&engine::tap(action), &[]),
         Action::Menu { path } => sender::press_menu(path),
-        Action::Mouse { x, y, button, clicks, restore } => sender::click(*x, *y, *button, *clicks, *restore),
+        Action::Mouse {
+            x,
+            y,
+            button,
+            clicks,
+            restore,
+        } => sender::click(*x, *y, *button, *clicks, *restore),
         Action::Text { text } => sender::type_text(text),
         Action::Open { target } => sender::open_target(target),
         Action::Wait { ms } => {

@@ -55,10 +55,10 @@ mod imp {
     use std::time::Duration;
 
     use core_foundation::base::TCFType;
-    use core_foundation::runloop::{kCFRunLoopCommonModes, CFRunLoop};
+    use core_foundation::runloop::{CFRunLoop, kCFRunLoopCommonModes};
     use core_graphics::event::{
-        CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType,
-        CallbackResult, EventField,
+        CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
+        CGEventType, CallbackResult, EventField,
     };
 
     use crate::sender;
@@ -89,7 +89,10 @@ mod imp {
     ];
 
     fn callback(etype: CGEventType, event: &core_graphics::event::CGEvent) -> CallbackResult {
-        if matches!(etype, CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput) {
+        if matches!(
+            etype,
+            CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
+        ) {
             let port = TAP_PORT.load(Ordering::Relaxed);
             if port != 0 {
                 unsafe { CGEventTapEnable(port as *const c_void, true) };
@@ -100,7 +103,8 @@ mod imp {
         if held == 0 {
             return CallbackResult::Keep;
         }
-        let own = event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA) == sender::OWN_EVENT_MARK;
+        let own = event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA)
+            == sender::OWN_EVENT_MARK;
         if let Some(flags) = merged_flags(event.get_flags().bits(), held, own) {
             event.set_flags(CGEventFlags::from_bits_retain(flags));
         }
@@ -160,7 +164,10 @@ mod tests {
     #[test]
     fn flags() {
         assert_eq!(flags_of(&[]), 0);
-        assert_eq!(flags_of(&[Modifier::Alt, Modifier::Shift]), FLAG_ALTERNATE | FLAG_SHIFT);
+        assert_eq!(
+            flags_of(&[Modifier::Alt, Modifier::Shift]),
+            FLAG_ALTERNATE | FLAG_SHIFT
+        );
     }
 
     #[test]
