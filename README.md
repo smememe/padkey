@@ -16,7 +16,8 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 ほかの機器には、今は対応していない。
 
 ## 動く環境
-- macOS (Apple Silicon で確かめている。確かめた版: macOS 26)
+- macOS 11 以上・Apple Silicon (M1 以降) の Mac。動作を確かめたのは macOS 26 である。
+- Intel の Mac は対象外である。
 - Windows 版は準備中である。
 
 ## 入れ方
@@ -56,13 +57,23 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 ## 設定ファイルの場所
 `~/Library/Application Support/com.smememe.padkey/config.json`
 
+## 困ったとき
+- **修飾キー (⌘・⇧・⌥・⌃) が押されたままになった**: 押し続けの途中で PadKey が強制終了すると、起きることがある。キーボードでそのキーを一度押して離せば元に戻る。
+- **キーやクリックが送られない**: 「システム設定 > プライバシーとセキュリティ > アクセシビリティ」で PadKey がオンになっているか確かめる。版を上げたあとは、一度オフにしてからオンにし直す必要があることがある。
+- **マウスが別の場所をクリックする**: 上の「マウスの位置について」を見て、位置を記録し直す。
+- **機器が図に出ない**: USB を挿し直す。PadKey は 1 秒ごとに機器を探している。
+
+## 消し方
+1. PadKey を終了する (メニューバーのアイコン > 終了)。
+2. 「アプリケーション」フォルダの PadKey をゴミ箱に入れる。
+3. 設定も消すなら、Finder で「移動 > フォルダへ移動」に `~/Library/Application Support/com.smememe.padkey` を入れ、そのフォルダをゴミ箱に入れる。
+4. 「システム設定 > プライバシーとセキュリティ > アクセシビリティ」の一覧から PadKey を選び、「−」で外す。
+5. 「ログイン時に起動」をオンにしていた場合は、「システム設定 > 一般 > ログイン項目」に PadKey が残っていないか確かめる。
+
 ## 不具合を知らせる
 メニュー「ヘルプ > 不具合を知らせる…」、または [GitHub Issues](https://github.com/smememe/padkey/issues) から知らせてほしい。
 
 個人制作のアプリケーションのため、返信対応および修正はお約束できないこと何卒ご了承ください。
-
-## 支援
-気に入ったら、note の紹介記事から投げ銭で応援できる。
 
 ## ライセンス
 - PadKey: [MIT License](LICENSE) © 2026 Smeagol Kobayashi
@@ -77,3 +88,8 @@ npm run dev
 npm test
 ```
 構成と決まりは [AGENTS.md](AGENTS.md) にある。
+
+## 制作者コメント
+左手デバイスが好きで趣味が高じて PadKey を作りました。PadKey が使ってくださった方の制作のお役に立てたら嬉しいです。note 記事から投げ銭ができます。
+
+[ note記事URL ]
