@@ -39,6 +39,8 @@ html, body { height: 100%; margin: 0; }
 body {
   display: grid;
   grid-template-rows: 56px 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'list bar' 'list work';
   background: var(--md-surface);
   color: var(--md-on-surface);
   font: 14px/20px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
@@ -48,9 +50,9 @@ body {
 button { font: inherit; cursor: pointer; }
 
 /* Top app bar */
-.appbar { display: flex; align-items: center; gap: 20px; padding: 0 16px 0 0; background: var(--md-surface-container); }
-.appbar-lead { display: flex; align-items: stretch; align-self: stretch; width: 53px; flex: none; transition: width .16s cubic-bezier(.2, 0, 0, 1); }
-body.list-open .appbar-lead { width: calc(var(--list-w, 260px) + 4px); }
+.appbar { grid-area: bar; display: flex; align-items: center; gap: 20px; padding: 0 16px 0 0; background: var(--md-surface-container); }
+.appbar-lead { display: flex; align-items: stretch; align-self: stretch; width: 53px; flex: none; }
+body.list-open .appbar-lead { width: 16px; }
 body.list-resizing .appbar-lead { transition: none; }
 .spacer { flex: 1; }
 
@@ -81,13 +83,13 @@ body.list-resizing .appbar-lead { transition: none; }
 .btn-tonal { height: 40px; padding: 0 24px; border: 0; border-radius: 20px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 500; }
 
 /* Two columns: device | selected control */
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; padding: 0 12px 12px; min-height: 0; }
+.workspace { grid-area: work; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; padding: 0 12px 12px; min-height: 0; }
 /* Optional list of assignments on the left (owner 11-28): opens and closes, and its width can be dragged. */
-.workspace.list-open { grid-template-columns: var(--list-w, 260px) minmax(0, 1fr) 280px; }
-.list-head { display: flex; align-items: center; gap: 8px; padding-right: 6px !important; }
+.listpane { grid-area: list; width: var(--list-w, 260px); border-radius: 0 !important; border-right: 1px solid var(--md-outline-variant); }
+.listpane > .list-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 8px 0 14px; background: var(--md-surface-container); }
 .list-head > h2 { flex: 1; margin: 0; font: inherit; color: inherit; }
-.icon-btn.list-close { width: 32px; height: 32px; border-radius: 6px; color: var(--md-on-surface-variant); }
-.icon-btn.list-close:hover { background: var(--md-surface-container-highest); color: #ffffff; }
+.icon-btn.list-close { flex: none; width: 50px; height: 50px; margin-right: -5px; border: 1px solid var(--md-primary); border-radius: 6px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.icon-btn.list-close:hover { border-color: var(--md-on-surface-variant); }
 .icon-btn.list-close svg { fill: currentColor; }
 .icon-btn.list-toggle[hidden] { display: none; }
 .listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; }
@@ -111,7 +113,7 @@ body.list-resizing .appbar-lead { transition: none; }
 .assign-list .al-row.long .al-name { font-size: 11px; }
 .assign-list .al-empty { padding: 5px 8px; cursor: default; color: var(--md-on-surface-variant); font-size: 12px; }
 .assign-list .al-empty:hover { background: none; }
-.list-resizer { position: absolute; top: 0; right: -9px; width: 8px; height: 100%; cursor: col-resize; }
+.list-resizer { position: absolute; top: 0; right: 0; z-index: 1; width: 8px; height: 100%; cursor: col-resize; }
 .list-resizer:hover, .list-resizer.dragging { background: linear-gradient(to right, transparent 3px, var(--md-outline) 3px, var(--md-outline) 5px, transparent 5px); }
 .assign-list li.inherited { opacity: .55; }
 
