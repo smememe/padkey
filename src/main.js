@@ -1619,7 +1619,7 @@ async function main() {
       } else if (!info.latest) {
         statusEl.textContent = `まだ公開されていません (現在 v${info.current})。`;
       } else {
-        statusEl.textContent = `最新のバージョンです (v${info.current})。`;
+        statusEl.textContent = 'アプリは現在最新版です。';
       }
     } catch (err) {
       statusEl.className = 'settings-update-status error';
