@@ -120,16 +120,40 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
             }
             Err(e) => eprintln!("PadKey: could not list MIDI ports: {e}"),
         }
-        thread::sleep(SCAN_INTERVAL);
+        wait_for_next_scan();
     }
+}
+
+/// Waits until the next scan. On macOS the scan thread must run its CFRunLoop: CoreMIDI delivers
+/// its "setup changed" notifications there, and without them the process keeps the endpoint list
+/// it saw at launch (devices plugged in later never appear, unplugged ones linger).
+#[cfg(target_os = "macos")]
+fn wait_for_next_scan() {
+    use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop};
+    let deadline = std::time::Instant::now() + SCAN_INTERVAL;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, left, false);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait_for_next_scan() {
+    thread::sleep(SCAN_INTERVAL);
 }
 
 fn list_ports() -> Result<Vec<(PortInfo, midir::MidiInputPort)>, String> {
     let input = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for port in input.ports() {
-        let name = input.port_name(&port).map_err(|e| e.to_string())?;
-        out.push((PortInfo { id: port.id(), name }, port));
+        // A port that vanished (its name can no longer be read) is skipped quietly: it is not fatal
+        // for the whole scan, and CoreMIDI may keep listing it for a while, so no log every second.
+        if let Ok(name) = input.port_name(&port) {
+            out.push((PortInfo { id: port.id(), name }, port));
+        }
     }
     Ok(out)
 }

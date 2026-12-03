@@ -85,6 +85,13 @@ mod imp {
     }
 
     pub fn run(raw: Vec<String>) -> Result<(), String> {
+        if raw.first().map(String::as_str) == Some("--list") {
+            let input = midir::MidiInput::new("PadKey fake_midi list").map_err(|e| e.to_string())?;
+            for p in input.ports() {
+                println!("{}", input.port_name(&p).unwrap_or_default());
+            }
+            return Ok(());
+        }
         let args = parse_args(raw)?;
         let out = MidiOutput::new("PadKey fake_midi").map_err(|e| e.to_string())?;
         let mut conn = out.create_virtual(&args.port).map_err(|e| e.to_string())?;
