@@ -567,12 +567,10 @@ function openControlContextMenu(x, y, inst, ctrl) {
 
 // ---------- list of assignments (left column, opens and closes) ----------
 
-const LIST_W = { min: 200, max: 440, initial: 260 };
 const prefs = {
   get(key, fallback) { try { const v = localStorage.getItem('padkey.' + key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem('padkey.' + key, JSON.stringify(value)); } catch { /* not kept; fine */ } },
 };
-const clampListWidth = w => Math.min(LIST_W.max, Math.max(LIST_W.min, Math.round(w)));
 
 /** Classifies a control into its physical section on the unit (for grouping in the left list). */
 function controlSection(c) {
@@ -776,35 +774,8 @@ function setListOpen(open) {
 }
 
 function setupList() {
-  const setWidthCss = px => {
-    document.body.style.setProperty('--list-w', `${px}px`);
-    $('#workspace').style.setProperty('--list-w', `${px}px`);
-  };
-  setWidthCss(clampListWidth(prefs.get('listWidth', LIST_W.initial)));
   $('#list-toggle').addEventListener('click', () => setListOpen(true));
   $('#list-close').addEventListener('click', () => setListOpen(false));
-  const handle = $('#list-pane .list-resizer');
-  handle.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    handle.classList.add('dragging');
-    document.body.classList.add('list-resizing');
-    const startX = e.clientX;
-    const startW = $('#list-pane').getBoundingClientRect().width;
-    const move = ev => setWidthCss(clampListWidth(startW + ev.clientX - startX));
-    const up = () => {
-      handle.classList.remove('dragging');
-      document.body.classList.remove('list-resizing');
-      handle.removeEventListener('pointermove', move);
-      prefs.set('listWidth', clampListWidth($('#list-pane').getBoundingClientRect().width));
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', up, { once: true });
-  });
-  handle.addEventListener('dblclick', () => {
-    setWidthCss(LIST_W.initial);
-    prefs.set('listWidth', LIST_W.initial);
-  });
   setListOpen(!!prefs.get('listOpen', false));
 }
 
