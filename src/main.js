@@ -1513,6 +1513,12 @@ async function main() {
         if (cbDock) cbDock.checked = !!s.showInDock;
         const verEl = $('#settings-version');
         if (verEl && s.version) verEl.textContent = `PadKey v${s.version}`;
+        const supportRow = $('#settings-support-row');
+        const supportUrl = typeof s.supportUrl === 'string' ? s.supportUrl : '';
+        if (supportRow) {
+          supportRow.hidden = !supportUrl;
+          supportRow.dataset.url = supportUrl;
+        }
       }
     } catch {
       /* ignore */
@@ -1593,6 +1599,11 @@ async function main() {
       toast(String(e));
     }
   });
+  $('#settings-support')?.addEventListener('click', async () => {
+    const url = $('#settings-support-row')?.dataset.url;
+    if (!url) return;
+    try { await backend.openReleaseUrl(url); } catch (err) { toast(String(err)); }
+  });
   $('#settings-check-update')?.addEventListener('click', async e => {
     const btn = e.currentTarget;
     const statusEl = $('#settings-update-status');
@@ -1610,7 +1621,8 @@ async function main() {
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'btn-text small-btn';
-        openBtn.textContent = 'ダウンロードページを開く';
+        const isBooth = /^https:\/\/([a-z0-9-]+\.)?booth\.pm\//i.test(info.url ?? '');
+        openBtn.textContent = isBooth ? 'BOOTH で開く' : 'ダウンロードページを開く';
         openBtn.addEventListener('click', async () => {
           try { await backend.openReleaseUrl(info.url); } catch (err) { toast(String(err)); }
         });

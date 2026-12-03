@@ -97,8 +97,19 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
     shared.set_devices(devices)
 }
 
-const RELEASES_API_URL: &str = "https://api.github.com/repos/smememe/padkey/releases/latest";
-const RELEASES_PAGE_PREFIX: &str = "https://github.com/smememe/padkey";
+/// Small JSON kept in the public repository; edited by hand on each release (owner 12-03).
+/// Shape: `{"format":"padkey-latest","version":"0.2.0","url":"https://<shop>.booth.pm/items/<id>"}`.
+const LATEST_MANIFEST_URL: &str = "https://raw.githubusercontent.com/smememe/padkey/main/latest.json";
+const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
+/// Page opened when the manifest gives no usable URL.
+const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
+/// note article opened by 「作者を支援する」. Empty until the article is published: the link stays hidden.
+const SUPPORT_URL: &str = "";
+const HELP_URL: &str = "https://github.com/smememe/padkey#readme";
+const ISSUES_URL: &str = "https://github.com/smememe/padkey/issues/new/choose";
+const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nMIT License";
+const MENU_HELP: &str = "help_usage";
+const MENU_REPORT_BUG: &str = "help_report_bug";
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,6 +118,8 @@ struct AppSettings {
     show_in_dock: bool,
     is_macos: bool,
     version: String,
+    /// note article for 「作者を支援する」; empty hides the link.
+    support_url: String,
 }
 
 #[derive(serde::Serialize)]
@@ -135,6 +148,46 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
     }
 }
 
+/// Whether the app may open this URL in the browser: the GitHub repository, a BOOTH page, or note.
+fn is_allowed_external_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.contains('@') || host.contains(':') {
+        return false;
+    }
+    let github = host == "github.com" && rest.starts_with("github.com/smememe/padkey");
+    let booth = host == "booth.pm" || host.ends_with(".booth.pm");
+    let note = host == "note.com";
+    github || booth || note
+}
+
+/// Turns the manifest body into the update state for `current`.
+fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String> {
+    let json: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
+    if json.get("format").and_then(|v| v.as_str()) != Some(LATEST_MANIFEST_FORMAT) {
+        return Err("最新版の情報の形式が正しくありません (format)".into());
+    }
+    let version = json
+        .get("version")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| parse_semver(v).is_some())
+        .ok_or("最新のバージョン番号を読み取れませんでした")?;
+    let url = json
+        .get("url")
+        .and_then(|v| v.as_str())
+        .filter(|u| is_allowed_external_url(u))
+        .unwrap_or(RELEASES_PAGE_URL)
+        .to_string();
+    Ok(UpdateInfo {
+        current: current.to_string(),
+        latest: Some(format!("v{}", version.trim_start_matches(['v', 'V']))),
+        has_update: is_newer_version(current, version),
+        url,
+    })
+}
+
 fn fetch_latest_release() -> Result<UpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let curl = if cfg!(target_os = "macos") {
@@ -151,54 +204,27 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
             "-w",
             "\n%{http_code}",
             "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
             &format!("User-Agent: PadKey/{current}"),
-            RELEASES_API_URL,
+            LATEST_MANIFEST_URL,
         ])
         .output()
         .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
-
     if !output.status.success() {
-        return Err("GitHub に接続できませんでした (ネットワーク接続を確かめてください)".into());
+        return Err("アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into());
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
     let status = status_str.trim().parse::<u16>().unwrap_or(0);
     if status == 404 {
-        return Ok(UpdateInfo {
-            current,
-            latest: None,
-            has_update: false,
-            url: format!("{RELEASES_PAGE_PREFIX}/releases"),
-        });
+        // Not published yet (the repository is still private or latest.json is missing).
+        return Ok(UpdateInfo { current, latest: None, has_update: false, url: RELEASES_PAGE_URL.into() });
     }
     if !(200..300).contains(&status) {
         return Err(format!(
             "アップデートを確認できませんでした (HTTP {status})"
         ));
     }
-    let json: serde_json::Value = serde_json::from_str(body)
-        .map_err(|e| format!("リリース情報の形式が正しくありません: {e}"))?;
-    let tag = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or("最新のバージョン番号を読み取れませんでした")?;
-    let html_url = json
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .filter(|u| u.starts_with(RELEASES_PAGE_PREFIX))
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("{RELEASES_PAGE_PREFIX}/releases"));
-    let has_update = is_newer_version(&current, tag);
-    Ok(UpdateInfo {
-        current,
-        latest: Some(tag.to_string()),
-        has_update,
-        url: html_url,
-    })
+    parse_latest_manifest(body, &current)
 }
 
 #[tauri::command]
@@ -210,7 +236,7 @@ async fn check_update() -> Result<UpdateInfo, String> {
 
 #[tauri::command]
 fn open_release_url(url: String) -> Result<(), String> {
-    if !url.starts_with(RELEASES_PAGE_PREFIX) {
+    if !is_allowed_external_url(&url) {
         return Err("許可されていない URL です".into());
     }
     sender::open_target(&url)
@@ -231,6 +257,7 @@ fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Ap
         show_in_dock,
         is_macos: cfg!(target_os = "macos"),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        support_url: SUPPORT_URL.to_string(),
     }
 }
 
@@ -760,6 +787,7 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
     )?;
 
     let menu = Menu::default(handle)?;
+    attach_about_and_help(handle, &menu)?;
     // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
     let mut attached = false;
     for item in menu.items()? {
@@ -819,6 +847,56 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
         menu.insert(&file_menu, pos)?;
     }
     Ok(menu)
+}
+
+/// Replaces the default About item (to show the copyright) and fills the Help menu.
+fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+    let about = PredefinedMenuItem::about(
+        handle,
+        Some("PadKey について"),
+        Some(tauri::menu::AboutMetadata {
+            name: Some("PadKey".into()),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            copyright: Some(COPYRIGHT.into()),
+            authors: Some(vec!["Smeagol Kobayashi".into()]),
+            license: Some("MIT".into()),
+            website: Some(HELP_URL.into()),
+            ..Default::default()
+        }),
+    )?;
+    let help_item = MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
+    let report_item = MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を知らせる…", true, None::<&str>)?;
+    let mut help_menu = None;
+    for (i, item) in menu.items()?.into_iter().enumerate() {
+        let tauri::menu::MenuItemKind::Submenu(sub) = item else { continue };
+        let text = sub.text().unwrap_or_default();
+        // On macOS the first submenu is the app menu, whose first item is About.
+        if cfg!(target_os = "macos") && i == 0 {
+            if sub.items()?.first().is_some() {
+                sub.remove_at(0)?;
+            }
+            sub.insert(&about, 0)?;
+        }
+        if text == "Help" || text == "ヘルプ" {
+            help_menu = Some(sub);
+        }
+    }
+    let help_menu = match help_menu {
+        Some(sub) => sub,
+        None => {
+            let sub = Submenu::new(handle, "ヘルプ", true)?;
+            menu.append(&sub)?;
+            sub
+        }
+    };
+    help_menu.set_text("ヘルプ")?;
+    help_menu.append(&help_item)?;
+    help_menu.append(&report_item)?;
+    if !cfg!(target_os = "macos") {
+        help_menu.append(&PredefinedMenuItem::separator(handle)?)?;
+        help_menu.append(&about)?;
+    }
+    Ok(())
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -1033,6 +1111,13 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 shared.release_all_keys();
             }
             app.exit(0);
+            return;
+        }
+        MENU_HELP | MENU_REPORT_BUG => {
+            let url = if id == MENU_HELP { HELP_URL } else { ISSUES_URL };
+            if let Err(e) = sender::open_target(url) {
+                eprintln!("could not open {url}: {e}");
+            }
             return;
         }
         MENU_TOGGLE_LOG => {
@@ -1262,6 +1347,33 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latest_manifest_is_parsed_and_urls_are_restricted() {
+        let ok = r#"{"format":"padkey-latest","version":"0.2.0","url":"https://padkey.booth.pm/items/1"}"#;
+        let info = parse_latest_manifest(ok, "0.1.0").unwrap();
+        assert_eq!(info.latest.as_deref(), Some("v0.2.0"));
+        assert!(info.has_update);
+        assert_eq!(info.url, "https://padkey.booth.pm/items/1");
+
+        let same = parse_latest_manifest(r#"{"format":"padkey-latest","version":"v0.1.0"}"#, "0.1.0").unwrap();
+        assert!(!same.has_update);
+        assert_eq!(same.url, RELEASES_PAGE_URL);
+
+        let evil = r#"{"format":"padkey-latest","version":"9.0.0","url":"https://evil.example/booth.pm"}"#;
+        assert_eq!(parse_latest_manifest(evil, "0.1.0").unwrap().url, RELEASES_PAGE_URL);
+        assert!(parse_latest_manifest(r#"{"format":"x","version":"1.0.0"}"#, "0.1.0").is_err());
+        assert!(parse_latest_manifest(r#"{"format":"padkey-latest","version":"abc"}"#, "0.1.0").is_err());
+
+        assert!(is_allowed_external_url("https://booth.pm/ja/items/1"));
+        assert!(is_allowed_external_url("https://note.com/someone/n/abc"));
+        assert!(is_allowed_external_url("https://github.com/smememe/padkey/releases"));
+        assert!(!is_allowed_external_url("https://github.com/other/repo"));
+        assert!(!is_allowed_external_url("https://booth.pm.evil.example/"));
+        assert!(!is_allowed_external_url("https://user@booth.pm/"));
+        assert!(!is_allowed_external_url("http://booth.pm/"));
+        assert!(!is_allowed_external_url("file:///etc/passwd"));
+    }
     use std::fs;
 
     #[test]
