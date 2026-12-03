@@ -84,10 +84,10 @@ body.list-open .appbar-lead { width: 16px; }
 /* Two columns: device | selected control */
 .workspace { grid-area: work; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; padding: 0 12px 12px; min-height: 0; }
 /* Optional list of assignments on the left (owner 11-28): opens and closes, and its width can be dragged. */
-.listpane { grid-area: list; width: 260px; border-radius: 0 !important; border-right: 1px solid var(--md-outline-variant); }
-.listpane > .list-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 8px 0 14px; background: var(--md-surface-container); }
+.listpane { grid-area: list; width: 260px; padding: 0 !important; border-radius: 0 !important; border-right: 1px solid var(--md-outline-variant); }
+.listpane > .pane-title.list-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 3px 0 14px; border-bottom: 0; background: var(--md-surface-container); }
 .list-head > h2 { flex: 1; margin: 0; font: inherit; color: inherit; }
-.icon-btn.list-close { flex: none; width: 50px; height: 50px; margin-right: -5px; border: 1px solid var(--md-primary); border-radius: 6px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.icon-btn.list-close { flex: none; width: 50px; height: 50px; border: 1px solid var(--md-primary); border-radius: 6px; background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
 .icon-btn.list-close:hover { border-color: var(--md-on-surface-variant); }
 .icon-btn.list-close svg { fill: currentColor; }
 .icon-btn.list-toggle[hidden] { display: none; }
