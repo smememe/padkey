@@ -769,6 +769,8 @@ function setListOpen(open) {
   $('#workspace').classList.toggle('list-open', open);
   document.body.classList.toggle('list-open', open);
   $('#list-toggle').setAttribute('aria-pressed', String(open));
+  // Common sidebar pattern: the open button sits in the app bar while closed, the close button in the pane header while open.
+  $('#list-toggle').hidden = open;
   prefs.set('listOpen', open);
   renderList();
 }
@@ -779,7 +781,8 @@ function setupList() {
     $('#workspace').style.setProperty('--list-w', `${px}px`);
   };
   setWidthCss(clampListWidth(prefs.get('listWidth', LIST_W.initial)));
-  $('#list-toggle').addEventListener('click', () => setListOpen($('#list-pane').hidden));
+  $('#list-toggle').addEventListener('click', () => setListOpen(true));
+  $('#list-close').addEventListener('click', () => setListOpen(false));
   const handle = $('#list-pane .list-resizer');
   handle.addEventListener('pointerdown', e => {
     e.preventDefault();

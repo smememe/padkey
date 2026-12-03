@@ -84,6 +84,12 @@ body.list-resizing .appbar-lead { transition: none; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; padding: 0 12px 12px; min-height: 0; }
 /* Optional list of assignments on the left (owner 11-28): opens and closes, and its width can be dragged. */
 .workspace.list-open { grid-template-columns: var(--list-w, 260px) minmax(0, 1fr) 280px; }
+.list-head { display: flex; align-items: center; gap: 8px; padding-right: 6px !important; }
+.list-head > h2 { flex: 1; margin: 0; font: inherit; color: inherit; }
+.icon-btn.list-close { width: 32px; height: 32px; border-radius: 6px; color: var(--md-on-surface-variant); }
+.icon-btn.list-close:hover { background: var(--md-surface-container-highest); color: #ffffff; }
+.icon-btn.list-close svg { fill: currentColor; }
+.icon-btn.list-toggle[hidden] { display: none; }
 .listpane { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 0; overflow: hidden; }
 .listpane > .pane-title, .inspector > .pane-title { margin: 0; padding: 12px 14px; background: #2b2933; border-bottom: 1px solid var(--md-outline-variant); font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: .02em; color: #ffffff; user-select: none; }
 .assign-list { list-style: none; margin: 0; padding: 0 0 8px; overflow-y: auto; overflow-x: hidden; min-height: 0; }
