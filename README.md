@@ -62,9 +62,6 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 
 個人制作のアプリケーションのため、返信対応および修正はお約束できないこと何卒ご了承ください。
 
-## 支援
-気に入ったら、note の紹介記事から投げ銭で応援できる。
-
 ## ライセンス
 - PadKey: [MIT License](LICENSE) © 2026 Smeagol Kobayashi
 - 使っている部品のライセンス: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
@@ -78,3 +75,6 @@ npm run dev
 npm test
 ```
 構成と決まりは [AGENTS.md](AGENTS.md) にある。
+
+## 制作者コメント
+制作者は左手デバイスを使って漫画を描くのが好きで、趣味が高じて PadKey を作りました。使ってくださった方の制作のお役に立てたら嬉しいです。note の記事から投げ銭で応援もできるようにしています。やる気が出ます。
