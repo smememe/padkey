@@ -309,7 +309,11 @@ async fn pick_path(app: tauri::AppHandle) -> Option<String> {
 fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, String> {
     let raw: serde_json::Value = serde_json::from_str(text)
         .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
-    if raw.get("format").and_then(|v| v.as_str()) != Some(config::FORMAT) {
+    let fmt = raw.get("format").and_then(|v| v.as_str());
+    if fmt == Some(config::PROFILE_FORMAT) {
+        return Err("これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください".into());
+    }
+    if fmt != Some(config::FORMAT) {
         return Err("PadKey の設定ファイルではありません".into());
     }
     if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
@@ -1085,6 +1089,10 @@ mod tests {
         val2["version"] = serde_json::Value::Number(99.into());
         let err2 = parse_imported_config(&val2.to_string(), "future.json").unwrap_err();
         assert_eq!(err2, "設定ファイルの形式が新しすぎます (version 99)");
+
+        let bundle = config::ProfileBundle::new(Config::default().profiles);
+        let err3 = parse_imported_config(&serde_json::to_string(&bundle).unwrap(), "profiles.json").unwrap_err();
+        assert_eq!(err3, "これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください");
     }
 
     #[test]
