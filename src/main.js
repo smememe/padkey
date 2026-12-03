@@ -1650,7 +1650,7 @@ async function main() {
         statusEl.className = 'settings-update-status has-update';
         statusEl.append(msg, openBtn);
       } else if (!info.latest) {
-        statusEl.textContent = `現在のバージョン (v${info.current}) を使用しています。`;
+        statusEl.textContent = `まだ公開されていません (現在 v${info.current})。`;
       } else {
         statusEl.textContent = `最新のバージョンです (v${info.current})。`;
       }

@@ -75,11 +75,10 @@ impl Runtime {
     }
 
     fn resolve_profile_for_app(&self, front_app: Option<&str>) -> String {
-        if let Some(app_name) = front_app {
-            if let Some(p) = self.config.profile_for_app(app_name) {
+        if let Some(app_name) = front_app
+            && let Some(p) = self.config.profile_for_app(app_name) {
                 return p.id.clone();
             }
-        }
         COMMON_PROFILE.into()
     }
 

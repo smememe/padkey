@@ -64,11 +64,13 @@ impl Hit {
     }
 }
 
+/// For each instance (in order): layout position and note -> (control key, is_knob).
+type IndexEntry = (Instance, usize, HashMap<i32, (String, bool)>);
+
 /// Note lookup for the current set of devices.
 pub struct Index {
     layouts: Vec<Layout>,
-    /// For each instance (in order): layout position and note -> (control key, is_knob).
-    entries: Vec<(Instance, usize, HashMap<i32, (String, bool)>)>,
+    entries: Vec<IndexEntry>,
 }
 
 impl Index {

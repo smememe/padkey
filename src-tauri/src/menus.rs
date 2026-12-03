@@ -137,21 +137,18 @@ pub fn parse_lsappinfo_with_paths(
             if trimmed.contains("type=\"Foreground\"") {
                 e.is_foreground = true;
             }
-            if e.bundle_path.is_none() {
-                if let Some(rest) = trimmed.strip_prefix("bundle path=\"") {
-                    if let Some(end) = rest.find('"') {
+            if e.bundle_path.is_none()
+                && let Some(rest) = trimmed.strip_prefix("bundle path=\"")
+                    && let Some(end) = rest.find('"') {
                         let p = rest[..end].trim();
                         if p.ends_with(".app") {
                             e.bundle_path = Some(p.to_string());
                         }
                     }
-                }
-            }
-            if e.pid.is_none() {
-                if let Some(pid) = parse_pid_field(trimmed) {
+            if e.pid.is_none()
+                && let Some(pid) = parse_pid_field(trimmed) {
                     e.pid = Some(pid);
                 }
-            }
         }
     }
     if let Some(e) = current.take() {
@@ -275,12 +272,11 @@ pub fn clean_win_menu_title(raw: &str) -> String {
     for (open, close) in [("(&", ")"), ("（&", "）")] {
         while let Some(start) = s.find(open) {
             let after = &s[start + open.len()..];
-            if let Some(end) = after.find(close) {
-                if end <= 4 {
+            if let Some(end) = after.find(close)
+                && end <= 4 {
                     s.replace_range(start..start + open.len() + end + close.len(), "");
                     continue;
                 }
-            }
             break;
         }
     }
@@ -422,10 +418,23 @@ mod imp {
                 if rep_alloc.is_null() {
                     return None;
                 }
+                struct ObjcRelease(*mut c_void);
+                impl Drop for ObjcRelease {
+                    fn drop(&mut self) {
+                        if !self.0.is_null() {
+                            unsafe {
+                                let msg_release: unsafe extern "C" fn(*mut c_void, *mut c_void) =
+                                    std::mem::transmute(objc_msgSend as *const ());
+                                msg_release(self.0, sel(c"release"));
+                            }
+                        }
+                    }
+                }
                 let rep = msg1(rep_alloc, sel(c"initWithCGImage:"), cg_img);
                 if rep.is_null() {
                     return None;
                 }
+                let _rep_guard = ObjcRelease(rep);
                 let dict_cls = cls(c"NSDictionary");
                 let empty_dict = msg0(dict_cls, sel(c"dictionary"));
                 // NSBitmapImageFileTypePNG = 4
@@ -589,8 +598,7 @@ mod imp {
                 if let Ok(out) = Command::new("/usr/libexec/PlistBuddy")
                     .args(["-c", &format!("Print :{key}"), &plist.display().to_string()])
                     .output()
-                {
-                    if out.status.success() {
+                    && out.status.success() {
                         let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
                         if !raw.is_empty() {
                             let fname = if raw.ends_with(".icns") { raw } else { format!("{raw}.icns") };
@@ -600,7 +608,6 @@ mod imp {
                             }
                         }
                     }
-                }
             }
         }
         for fallback in ["AppIcon.icns", "icon.icns"] {
@@ -705,11 +712,10 @@ mod imp {
                 if fname == target_lower {
                     return Some(p);
                 }
-                if !fname.ends_with(".app") {
-                    if let Some(found) = search_dir(&p, target_lower, depth - 1) {
+                if !fname.ends_with(".app")
+                    && let Some(found) = search_dir(&p, target_lower, depth - 1) {
                         return Some(found);
                     }
-                }
             }
             None
         }
@@ -722,11 +728,10 @@ mod imp {
         if let Ok(list_out) = Command::new("/usr/bin/lsappinfo").arg("list").output() {
             let list_str = String::from_utf8_lossy(&list_out.stdout);
             for (info, bpath) in parse_lsappinfo_with_paths("", &list_str, -1) {
-                if info.name.eq_ignore_ascii_case(clean) {
-                    if let Some(bp) = bpath {
+                if info.name.eq_ignore_ascii_case(clean)
+                    && let Some(bp) = bpath {
                         return Some(std::path::PathBuf::from(bp));
                     }
-                }
             }
         }
         None
@@ -1231,17 +1236,16 @@ pub use imp::{app_icon, app_menus, running_apps};
 /// Returns the display name of the current frontmost application, cached for 150 ms so rapid
 /// knob turns or chorded presses do not query the OS on every detent.
 pub fn frontmost_app() -> Option<String> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>,
-    > = std::sync::OnceLock::new();
+    type FrontmostCache = std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>;
+    static CACHE: std::sync::OnceLock<FrontmostCache> = std::sync::OnceLock::new();
     const TTL: std::time::Duration = std::time::Duration::from_millis(150);
 
     let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
     let now = std::time::Instant::now();
-    if let Some((at, ref cached)) = *cache.lock().unwrap_or_else(|p| p.into_inner()) {
-        if now.saturating_duration_since(at) < TTL {
-            return cached.clone();
-        }
+    if let Some((at, ref cached)) = *cache.lock().unwrap_or_else(|p| p.into_inner())
+        && now.saturating_duration_since(at) < TTL
+    {
+        return cached.clone();
     }
     let fresh = imp::query_frontmost_app();
     *cache.lock().unwrap_or_else(|p| p.into_inner()) = Some((now, fresh.clone()));

@@ -477,8 +477,7 @@ mod tests {
         assert_eq!(from_old, c);
 
         // `showInDock: true` round-trips cleanly.
-        let mut with_dock = Config::default();
-        with_dock.show_in_dock = true;
+        let with_dock = Config { show_in_dock: true, ..Default::default() };
         let back_dock: Config = serde_json::from_str(&serde_json::to_string(&with_dock).unwrap()).unwrap();
         assert!(back_dock.show_in_dock);
     }
