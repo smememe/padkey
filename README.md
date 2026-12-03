@@ -16,7 +16,8 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 ほかの機器には、今は対応していない。
 
 ## 動く環境
-- macOS (Apple Silicon で確かめている。確かめた版: macOS 26)
+- macOS 11 以上・Apple Silicon (M1 以降) の Mac。動作を確かめたのは macOS 26 である。
+- Intel の Mac は対象外である。
 - Windows 版は準備中である。
 
 ## 入れ方
