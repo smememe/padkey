@@ -51,13 +51,25 @@ pub struct Engine {
 pub type Output = (Vec<Effect>, Option<Fired>);
 
 impl Engine {
-    pub fn press(&mut self, key: &str, binding: Option<&Binding>, is_knob: bool, now: Instant, long_ms: u32) -> Output {
-        let Some(b) = binding else { return (vec![], None) };
+    pub fn press(
+        &mut self,
+        key: &str,
+        binding: Option<&Binding>,
+        is_knob: bool,
+        now: Instant,
+        long_ms: u32,
+    ) -> Output {
+        let Some(b) = binding else {
+            return (vec![], None);
+        };
         if self.held.contains_key(key) || self.pending.contains_key(key) {
             return (vec![], None); // repeated note-on without note-off
         }
         if b.long_press.is_some() && !is_knob {
-            self.pending.insert(key.to_string(), (now + Duration::from_millis(long_ms as u64), b.clone()));
+            self.pending.insert(
+                key.to_string(),
+                (now + Duration::from_millis(long_ms as u64), b.clone()),
+            );
             return (vec![], None);
         }
         match &b.press {
@@ -86,7 +98,12 @@ impl Engine {
 
     /// Fires long presses whose time has come. Returns (binding key, effect) for each.
     pub fn tick(&mut self, now: Instant) -> Vec<(String, Effect)> {
-        let due: Vec<String> = self.pending.iter().filter(|(_, (t, _))| *t <= now).map(|(k, _)| k.clone()).collect();
+        let due: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(_, (t, _))| *t <= now)
+            .map(|(k, _)| k.clone())
+            .collect();
         due.into_iter()
             .filter_map(|k| {
                 let (_, b) = self.pending.remove(&k)?;
@@ -131,37 +148,69 @@ fn run(a: &Action) -> Effect {
 }
 
 fn sorted_mods(mods: &[Modifier]) -> Vec<Modifier> {
-    Modifier::ALL.into_iter().filter(|m| mods.contains(m)).collect()
+    Modifier::ALL
+        .into_iter()
+        .filter(|m| mods.contains(m))
+        .collect()
 }
 
 /// Modifiers go down first and come up last, like a person would. Non-key actions give nothing.
 pub fn key_down(a: &Action) -> Vec<KeyEvent> {
-    let Action::Key { key, mods, .. } = a else { return vec![] };
+    let Action::Key { key, mods, .. } = a else {
+        return vec![];
+    };
     let mut active = Vec::new();
     let mut out = Vec::new();
     for m in sorted_mods(mods) {
         active.push(m);
-        out.push(KeyEvent { code: m.mac_code(), down: true, mods: active.clone(), modifier_key: true });
+        out.push(KeyEvent {
+            code: m.mac_code(),
+            down: true,
+            mods: active.clone(),
+            modifier_key: true,
+        });
     }
     let code = keymap::mac_code(key).unwrap_or(0);
     match keymap::modifier_of(key) {
         Some(m) => {
             active.push(m);
-            out.push(KeyEvent { code, down: true, mods: active, modifier_key: true });
+            out.push(KeyEvent {
+                code,
+                down: true,
+                mods: active,
+                modifier_key: true,
+            });
         }
-        None => out.push(KeyEvent { code, down: true, mods: active, modifier_key: false }),
+        None => out.push(KeyEvent {
+            code,
+            down: true,
+            mods: active,
+            modifier_key: false,
+        }),
     }
     out
 }
 
 pub fn key_up(a: &Action) -> Vec<KeyEvent> {
-    let Action::Key { key, mods, .. } = a else { return vec![] };
+    let Action::Key { key, mods, .. } = a else {
+        return vec![];
+    };
     let mut active = sorted_mods(mods);
     let code = keymap::mac_code(key).unwrap_or(0);
-    let mut out = vec![KeyEvent { code, down: false, mods: active.clone(), modifier_key: keymap::modifier_of(key).is_some() }];
+    let mut out = vec![KeyEvent {
+        code,
+        down: false,
+        mods: active.clone(),
+        modifier_key: keymap::modifier_of(key).is_some(),
+    }];
     for m in sorted_mods(mods).into_iter().rev() {
         active.retain(|x| *x != m);
-        out.push(KeyEvent { code: m.mac_code(), down: false, mods: active.clone(), modifier_key: true });
+        out.push(KeyEvent {
+            code: m.mac_code(),
+            down: false,
+            mods: active.clone(),
+            modifier_key: true,
+        });
     }
     out
 }
@@ -177,32 +226,55 @@ mod tests {
     use super::*;
 
     fn key(k: &str, mods: &[Modifier], hold: bool) -> Action {
-        Action::Key { key: k.into(), mods: mods.to_vec(), hold }
+        Action::Key {
+            key: k.into(),
+            mods: mods.to_vec(),
+            hold,
+        }
     }
 
     fn keys(out: &Output) -> Vec<KeyEvent> {
-        out.0.iter().flat_map(|e| match e {
-            Effect::Keys(k) => k.clone(),
-            Effect::Run(_) => vec![],
-        }).collect()
+        out.0
+            .iter()
+            .flat_map(|e| match e {
+                Effect::Keys(k) => k.clone(),
+                Effect::Run(_) => vec![],
+            })
+            .collect()
     }
 
     #[test]
     fn tap_sends_modifiers_around_the_key() {
-        let b = Binding { press: Some(key("KeyZ", &[Modifier::Shift, Modifier::Cmd], false)), ..Default::default() };
+        let b = Binding {
+            press: Some(key("KeyZ", &[Modifier::Shift, Modifier::Cmd], false)),
+            ..Default::default()
+        };
         let mut e = Engine::default();
         let out = e.press("fm1/btn.FX", Some(&b), false, Instant::now(), 300);
         assert_eq!(out.1, Some(Fired::Press));
         let ev = keys(&out);
         let codes: Vec<(u16, bool)> = ev.iter().map(|k| (k.code, k.down)).collect();
-        assert_eq!(codes, vec![(0x38, true), (0x37, true), (0x06, true), (0x06, false), (0x37, false), (0x38, false)]);
+        assert_eq!(
+            codes,
+            vec![
+                (0x38, true),
+                (0x37, true),
+                (0x06, true),
+                (0x06, false),
+                (0x37, false),
+                (0x38, false)
+            ]
+        );
         assert_eq!(ev[2].mods, vec![Modifier::Shift, Modifier::Cmd]);
         assert_eq!(e.release("fm1/btn.FX"), (vec![], None));
     }
 
     #[test]
     fn hold_presses_until_release() {
-        let b = Binding { press: Some(key("AltLeft", &[], true)), ..Default::default() };
+        let b = Binding {
+            press: Some(key("AltLeft", &[], true)),
+            ..Default::default()
+        };
         let mut e = Engine::default();
         let down = keys(&e.press("k", Some(&b), false, Instant::now(), 300));
         assert_eq!(down.len(), 1);
@@ -216,7 +288,11 @@ mod tests {
 
     #[test]
     fn long_press_waits_for_the_threshold() {
-        let b = Binding { press: Some(key("KeyA", &[], false)), long_press: Some(Action::Text { text: "x".into() }), ..Default::default() };
+        let b = Binding {
+            press: Some(key("KeyA", &[], false)),
+            long_press: Some(Action::Text { text: "x".into() }),
+            ..Default::default()
+        };
         let t0 = Instant::now();
         let mut e = Engine::default();
         // Short press: nothing on press, the press action on release.
@@ -228,29 +304,53 @@ mod tests {
         assert!(e.tick(t0 + Duration::from_millis(299)).is_empty());
         assert_eq!(e.next_deadline(), Some(t0 + Duration::from_millis(300)));
         let fired = e.tick(t0 + Duration::from_millis(300));
-        assert_eq!(fired, vec![("k".to_string(), Effect::Run(Action::Text { text: "x".into() }))]);
+        assert_eq!(
+            fired,
+            vec![(
+                "k".to_string(),
+                Effect::Run(Action::Text { text: "x".into() })
+            )]
+        );
         assert_eq!(e.release("k"), (vec![], None));
     }
 
     #[test]
     fn other_actions_go_to_the_executor() {
-        let menu = Action::Menu { path: vec!["ファイル".into(), "保存".into()] };
-        let b = Binding { press: Some(menu.clone()), ..Default::default() };
+        let menu = Action::Menu {
+            path: vec!["ファイル".into(), "保存".into()],
+        };
+        let b = Binding {
+            press: Some(menu.clone()),
+            ..Default::default()
+        };
         let mut e = Engine::default();
-        assert_eq!(e.press("k", Some(&b), false, Instant::now(), 300), (vec![Effect::Run(menu)], Some(Fired::Press)));
+        assert_eq!(
+            e.press("k", Some(&b), false, Instant::now(), 300),
+            (vec![Effect::Run(menu)], Some(Fired::Press))
+        );
         assert_eq!(e.release("k"), (vec![], None));
     }
 
     #[test]
     fn knobs_fire_at_once_even_with_a_long_press() {
-        let b = Binding { press: Some(key("KeyA", &[], false)), long_press: Some(key("KeyB", &[], false)), ..Default::default() };
+        let b = Binding {
+            press: Some(key("KeyA", &[], false)),
+            long_press: Some(key("KeyB", &[], false)),
+            ..Default::default()
+        };
         let mut e = Engine::default();
-        assert_eq!(keys(&e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300)).len(), 2);
+        assert_eq!(
+            keys(&e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300)).len(),
+            2
+        );
     }
 
     #[test]
     fn release_all_lets_go_of_held_keys() {
-        let b = Binding { press: Some(key("Space", &[Modifier::Cmd], true)), ..Default::default() };
+        let b = Binding {
+            press: Some(key("Space", &[Modifier::Cmd], true)),
+            ..Default::default()
+        };
         let mut e = Engine::default();
         e.press("k", Some(&b), false, Instant::now(), 300);
         let up = e.release_all();

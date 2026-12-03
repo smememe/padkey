@@ -25,10 +25,24 @@ pub struct PortInfo {
 #[derive(Clone, Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MidiMessage {
-    NoteOn { channel: u8, note: u8, velocity: u8 },
-    NoteOff { channel: u8, note: u8, velocity: u8 },
-    ControlChange { channel: u8, controller: u8, value: u8 },
-    Other { bytes: Vec<u8> },
+    NoteOn {
+        channel: u8,
+        note: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        channel: u8,
+        note: u8,
+        velocity: u8,
+    },
+    ControlChange {
+        channel: u8,
+        controller: u8,
+        value: u8,
+    },
+    Other {
+        bytes: Vec<u8>,
+    },
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -46,9 +60,17 @@ pub fn decode(bytes: &[u8]) -> MidiMessage {
         [status, note, velocity, ..] if status & 0xF0 == 0x90 => {
             let channel = (status & 0x0F) + 1;
             if *velocity == 0 {
-                MidiMessage::NoteOff { channel, note: *note, velocity: 0 }
+                MidiMessage::NoteOff {
+                    channel,
+                    note: *note,
+                    velocity: 0,
+                }
             } else {
-                MidiMessage::NoteOn { channel, note: *note, velocity: *velocity }
+                MidiMessage::NoteOn {
+                    channel,
+                    note: *note,
+                    velocity: *velocity,
+                }
             }
         }
         [status, note, velocity, ..] if status & 0xF0 == 0x80 => MidiMessage::NoteOff {
@@ -61,7 +83,9 @@ pub fn decode(bytes: &[u8]) -> MidiMessage {
             controller: *controller,
             value: *value,
         },
-        _ => MidiMessage::Other { bytes: bytes.to_vec() },
+        _ => MidiMessage::Other {
+            bytes: bytes.to_vec(),
+        },
     }
 }
 
@@ -103,7 +127,9 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
                         Ok(conn) => {
                             connections.insert(info.id.clone(), conn);
                         }
-                        Err(e) => eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name),
+                        Err(e) => {
+                            eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name)
+                        }
                     }
                 }
                 let infos: Vec<PortInfo> = found.into_iter().map(|(i, _)| i).collect();
@@ -113,10 +139,9 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
                     *current = infos.clone();
                     changed
                 };
-                if changed
-                    && let Err(e) = app.emit("ports", &infos) {
-                        eprintln!("PadKey: could not send the port list to the window: {e}");
-                    }
+                if changed && let Err(e) = app.emit("ports", &infos) {
+                    eprintln!("PadKey: could not send the port list to the window: {e}");
+                }
             }
             Err(e) => eprintln!("PadKey: could not list MIDI ports: {e}"),
         }
@@ -129,7 +154,7 @@ fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
 /// it saw at launch (devices plugged in later never appear, unplugged ones linger).
 #[cfg(target_os = "macos")]
 fn wait_for_next_scan() {
-    use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop};
+    use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
     let deadline = std::time::Instant::now() + SCAN_INTERVAL;
     loop {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -152,7 +177,13 @@ fn list_ports() -> Result<Vec<(PortInfo, midir::MidiInputPort)>, String> {
         // A port that vanished (its name can no longer be read) is skipped quietly: it is not fatal
         // for the whole scan, and CoreMIDI may keep listing it for a while, so no log every second.
         if let Ok(name) = input.port_name(&port) {
-            out.push((PortInfo { id: port.id(), name }, port));
+            out.push((
+                PortInfo {
+                    id: port.id(),
+                    name,
+                },
+                port,
+            ));
         }
     }
     Ok(out)
@@ -175,7 +206,11 @@ fn connect(
             move |_stamp, bytes, _| {
                 let message = decode(bytes);
                 handler(&info, &message);
-                let event = MidiEvent { port_id: info.id.clone(), port_name: info.name.clone(), message };
+                let event = MidiEvent {
+                    port_id: info.id.clone(),
+                    port_name: info.name.clone(),
+                    message,
+                };
                 if let Err(e) = app.emit("midi", &event) {
                     eprintln!("PadKey: could not forward a MIDI message: {e}");
                 }
@@ -191,20 +226,45 @@ mod tests {
 
     #[test]
     fn note_on_and_off() {
-        assert_eq!(decode(&[0x99, 36, 1]), MidiMessage::NoteOn { channel: 10, note: 36, velocity: 1 });
-        assert_eq!(decode(&[0x80, 41, 100]), MidiMessage::NoteOff { channel: 1, note: 41, velocity: 100 });
+        assert_eq!(
+            decode(&[0x99, 36, 1]),
+            MidiMessage::NoteOn {
+                channel: 10,
+                note: 36,
+                velocity: 1
+            }
+        );
+        assert_eq!(
+            decode(&[0x80, 41, 100]),
+            MidiMessage::NoteOff {
+                channel: 1,
+                note: 41,
+                velocity: 100
+            }
+        );
     }
 
     #[test]
     fn note_on_with_zero_velocity_is_note_off() {
-        assert_eq!(decode(&[0x90, 60, 0]), MidiMessage::NoteOff { channel: 1, note: 60, velocity: 0 });
+        assert_eq!(
+            decode(&[0x90, 60, 0]),
+            MidiMessage::NoteOff {
+                channel: 1,
+                note: 60,
+                velocity: 0
+            }
+        );
     }
 
     #[test]
     fn control_change_and_other() {
         assert_eq!(
             decode(&[0xB2, 7, 64]),
-            MidiMessage::ControlChange { channel: 3, controller: 7, value: 64 }
+            MidiMessage::ControlChange {
+                channel: 3,
+                controller: 7,
+                value: 64
+            }
         );
         assert_eq!(decode(&[0xF8]), MidiMessage::Other { bytes: vec![0xF8] });
     }

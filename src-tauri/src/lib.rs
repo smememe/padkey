@@ -30,10 +30,8 @@ const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
 const TRAY_SHOW_IN_DOCK: &str = "tray_show_in_dock";
 const TRAY_QUIT: &str = "tray_quit";
-const IMPORT_CONFIRM_MESSAGE: &str =
-    "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
-const IMPORT_PROFILES_CONFIRM_MESSAGE: &str =
-    "選択したファイルのプロファイルを読み込みます。同じアプリのプロファイルがある場合は上書きされます (登録した機器やほかのプロファイルはそのまま残ります)。読み込みますか? 今の設定は config.json.bak に残ります。";
+const IMPORT_CONFIRM_MESSAGE: &str = "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
+const IMPORT_PROFILES_CONFIRM_MESSAGE: &str = "選択したファイルのプロファイルを読み込みます。同じアプリのプロファイルがある場合は上書きされます (登録した機器やほかのプロファイルはそのまま残ります)。読み込みますか? 今の設定は config.json.bak に残ります。";
 
 struct AutostartMenuItem(CheckMenuItem<tauri::Wry>);
 #[cfg(target_os = "macos")]
@@ -72,7 +70,11 @@ struct LoadProblem(Option<String>);
 #[tauri::command]
 fn get_config(shared: State<'_, Arc<Shared>>, problem: State<'_, LoadProblem>) -> ConfigView {
     let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-    ConfigView { config: rt.config.clone(), path: rt.path().display().to_string(), problem: problem.0.clone() }
+    ConfigView {
+        config: rt.config.clone(),
+        path: rt.path().display().to_string(),
+        problem: problem.0.clone(),
+    }
 }
 
 #[tauri::command]
@@ -97,7 +99,8 @@ fn set_devices(shared: State<'_, Arc<Shared>>, devices: Vec<Instance>) -> Result
 
 /// Small JSON kept in the public repository; edited by hand on each release (owner 12-03).
 /// Shape: `{"format":"padkey-latest","version":"0.2.0","url":"https://<shop>.booth.pm/items/<id>"}`.
-const LATEST_MANIFEST_URL: &str = "https://raw.githubusercontent.com/smememe/padkey/main/latest.json";
+const LATEST_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/smememe/padkey/main/latest.json";
 const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 /// Page opened when the manifest gives no usable URL.
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
@@ -148,7 +151,9 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
 
 /// Whether the app may open this URL in the browser: the GitHub repository, a BOOTH page, or note.
 fn is_allowed_external_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if host.contains('@') || host.contains(':') {
         return false;
@@ -161,8 +166,8 @@ fn is_allowed_external_url(url: &str) -> bool {
 
 /// Turns the manifest body into the update state for `current`.
 fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String> {
-    let json: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(body)
+        .map_err(|e| format!("最新版の情報の形式が正しくありません: {e}"))?;
     if json.get("format").and_then(|v| v.as_str()) != Some(LATEST_MANIFEST_FORMAT) {
         return Err("最新版の情報の形式が正しくありません (format)".into());
     }
@@ -188,7 +193,11 @@ fn parse_latest_manifest(body: &str, current: &str) -> Result<UpdateInfo, String
 
 fn fetch_latest_release() -> Result<UpdateInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
-    let curl = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let curl = if cfg!(target_os = "macos") {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    };
     let output = std::process::Command::new(curl)
         .args([
             "-sS",
@@ -204,17 +213,26 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
         .output()
         .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
     if !output.status.success() {
-        return Err("アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into());
+        return Err(
+            "アップデートの情報に接続できませんでした (ネットワーク接続を確かめてください)".into(),
+        );
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let (body, status_str) = text.rsplit_once('\n').unwrap_or((text.as_ref(), ""));
     let status = status_str.trim().parse::<u16>().unwrap_or(0);
     if status == 404 {
         // Not published yet (the repository is still private or latest.json is missing).
-        return Ok(UpdateInfo { current, latest: None, has_update: false, url: RELEASES_PAGE_URL.into() });
+        return Ok(UpdateInfo {
+            current,
+            latest: None,
+            has_update: false,
+            url: RELEASES_PAGE_URL.into(),
+        });
     }
     if !(200..300).contains(&status) {
-        return Err(format!("アップデートを確認できませんでした (HTTP {status})"));
+        return Err(format!(
+            "アップデートを確認できませんでした (HTTP {status})"
+        ));
     }
     parse_latest_manifest(body, &current)
 }
@@ -238,7 +256,12 @@ fn open_release_url(url: String) -> Result<(), String> {
 fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> AppSettings {
     use tauri_plugin_autostart::ManagerExt;
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
-    let show_in_dock = shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.show_in_dock;
+    let show_in_dock = shared
+        .rt
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .config
+        .show_in_dock;
     AppSettings {
         autostart,
         show_in_dock,
@@ -252,7 +275,11 @@ fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> Ap
 fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
-    let res = if on { manager.enable() } else { manager.disable() };
+    let res = if on {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
     if let Err(e) = res {
         let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
         eprintln!("PadKey: {msg}");
@@ -277,15 +304,21 @@ fn set_show_in_dock(
         apply_dock_policy(&app, next.show_in_dock);
         if next.show_in_dock
             && let Some(w) = app.get_webview_window("main")
-                && w.is_visible().unwrap_or(false) {
-                    show_main_window(&app);
-                }
+            && w.is_visible().unwrap_or(false)
+        {
+            show_main_window(&app);
+        }
         Ok(next)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, on);
-        Ok(shared.rt.lock().unwrap_or_else(|p| p.into_inner()).config.clone())
+        Ok(shared
+            .rt
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .config
+            .clone())
     }
 }
 
@@ -305,7 +338,10 @@ async fn pick_app(app: tauri::AppHandle) -> Option<String> {
     } else {
         ""
     };
-    let mut dialog = app.dialog().file().set_title("プロファイルを作るアプリを選ぶ");
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("プロファイルを作るアプリを選ぶ");
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
@@ -324,12 +360,19 @@ async fn pick_app(app: tauri::AppHandle) -> Option<String> {
 #[tauri::command]
 async fn pick_path(app: tauri::AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let dir = if cfg!(target_os = "macos") { "/Applications" } else { "" };
+    let dir = if cfg!(target_os = "macos") {
+        "/Applications"
+    } else {
+        ""
+    };
     let mut dialog = app.dialog().file().set_title("開くアプリかファイルを選ぶ");
     if !dir.is_empty() {
         dialog = dialog.set_directory(dir);
     }
-    dialog.blocking_pick_file().and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
+    dialog
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
 }
 
 /// Parses and validates an imported settings JSON string.
@@ -338,7 +381,10 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, Strin
         .map_err(|e| format!("設定ファイルの形が正しくありません ({display_path}): {e}"))?;
     let fmt = raw.get("format").and_then(|v| v.as_str());
     if fmt == Some(config::PROFILE_FORMAT) {
-        return Err("これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください".into());
+        return Err(
+            "これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください"
+                .into(),
+        );
     }
     if fmt != Some(config::FORMAT) {
         return Err("PadKey の設定ファイルではありません".into());
@@ -348,7 +394,9 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, Strin
             return Err(format!("設定ファイルの形式が新しすぎます (version {ver})"));
         }
         if ver != config::VERSION as u64 {
-            return Err(format!("この版の設定ファイルには対応していません (version: {ver})"));
+            return Err(format!(
+                "この版の設定ファイルには対応していません (version: {ver})"
+            ));
         }
     }
     let next: Config = serde_json::from_str(text)
@@ -358,22 +406,31 @@ fn parse_imported_config(text: &str, display_path: &str) -> Result<Config, Strin
 }
 
 /// Parses and validates an imported profile bundle JSON string.
-fn parse_imported_profiles(text: &str, display_path: &str) -> Result<config::ProfileBundle, String> {
+fn parse_imported_profiles(
+    text: &str,
+    display_path: &str,
+) -> Result<config::ProfileBundle, String> {
     let raw: serde_json::Value = serde_json::from_str(text)
         .map_err(|e| format!("プロファイルファイルの形が正しくありません ({display_path}): {e}"))?;
     let fmt = raw.get("format").and_then(|v| v.as_str());
     if fmt == Some(config::FORMAT) {
-        return Err("これは設定全体のファイルです。「設定を読み込む…」から読み込んでください".into());
+        return Err(
+            "これは設定全体のファイルです。「設定を読み込む…」から読み込んでください".into(),
+        );
     }
     if fmt != Some(config::PROFILE_FORMAT) {
         return Err("PadKey のプロファイルファイルではありません".into());
     }
     if let Some(ver) = raw.get("version").and_then(|v| v.as_u64()) {
         if ver > config::VERSION as u64 {
-            return Err(format!("プロファイルファイルの形式が新しすぎます (version {ver})"));
+            return Err(format!(
+                "プロファイルファイルの形式が新しすぎます (version {ver})"
+            ));
         }
         if ver != config::VERSION as u64 {
-            return Err(format!("この版のプロファイルファイルには対応していません (version: {ver})"));
+            return Err(format!(
+                "この版のプロファイルファイルには対応していません (version: {ver})"
+            ));
         }
     }
     let bundle: config::ProfileBundle = serde_json::from_str(text)
@@ -392,11 +449,17 @@ fn backup_current_config(shared: &Shared) -> Result<(), String> {
                 .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
         }
         std::fs::copy(&cur_path, &bak_path).map_err(|e| {
-            format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+            format!(
+                "今の設定をバックアップできませんでした ({}): {e}",
+                bak_path.display()
+            )
         })?;
     } else {
         config::save(&bak_path, &rt.config).map_err(|e| {
-            format!("今の設定をバックアップできませんでした ({}): {e}", bak_path.display())
+            format!(
+                "今の設定をバックアップできませんでした ({}): {e}",
+                bak_path.display()
+            )
         })?;
     }
     Ok(())
@@ -412,9 +475,16 @@ fn import_config_from_path(shared: &Shared, src: &std::path::Path) -> Result<Con
 }
 
 /// Reads, validates, backs up (`config.json.bak`), and merges imported profiles into the current configuration.
-fn import_profiles_from_path(shared: &Shared, src: &std::path::Path) -> Result<(Config, usize), String> {
-    let text = std::fs::read_to_string(src)
-        .map_err(|e| format!("プロファイルファイルを読めませんでした ({}): {e}", src.display()))?;
+fn import_profiles_from_path(
+    shared: &Shared,
+    src: &std::path::Path,
+) -> Result<(Config, usize), String> {
+    let text = std::fs::read_to_string(src).map_err(|e| {
+        format!(
+            "プロファイルファイルを読めませんでした ({}): {e}",
+            src.display()
+        )
+    })?;
     let bundle = parse_imported_profiles(&text, &src.display().to_string())?;
     let count = bundle.profiles.len();
     backup_current_config(shared)?;
@@ -430,7 +500,13 @@ fn import_profiles_from_path(shared: &Shared, src: &std::path::Path) -> Result<(
 fn sanitize_filename(name: &str) -> String {
     let s: String = name
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     let trimmed = s.trim();
     if trimmed.is_empty() {
@@ -483,8 +559,12 @@ fn run_export_profiles(
     }
     let json = serde_json::to_string_pretty(&bundle)
         .map_err(|e| format!("プロファイルを書き出せませんでした: {e}"))?;
-    std::fs::write(&dest, json + "\n")
-        .map_err(|e| format!("プロファイルを保存できませんでした ({}): {e}", dest.display()))?;
+    std::fs::write(&dest, json + "\n").map_err(|e| {
+        format!(
+            "プロファイルを保存できませんでした ({}): {e}",
+            dest.display()
+        )
+    })?;
     Ok(Some(dest.display().to_string()))
 }
 
@@ -504,13 +584,21 @@ fn run_import_profiles(app: &tauri::AppHandle, shared: &Shared) -> Result<Option
         .message(IMPORT_PROFILES_CONFIRM_MESSAGE)
         .title("プロファイルを読み込む")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("読み込む".into(), "キャンセル".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "読み込む".into(),
+            "キャンセル".into(),
+        ))
         .blocking_show();
     if !confirmed {
         return Ok(None);
     }
     let (next, count) = import_profiles_from_path(shared, &src)?;
-    let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next.clone() });
+    let _ = app.emit(
+        "config-replaced",
+        ConfigReplacedEvent {
+            config: next.clone(),
+        },
+    );
     let _ = app.emit(
         "config-io",
         ConfigIoEvent {
@@ -582,14 +670,22 @@ fn run_import_config(app: &tauri::AppHandle, shared: &Shared) -> Result<Option<C
         .message(IMPORT_CONFIRM_MESSAGE)
         .title("設定を読み込む")
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("読み込む".into(), "キャンセル".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "読み込む".into(),
+            "キャンセル".into(),
+        ))
         .blocking_show();
     if !confirmed {
         return Ok(None);
     }
     let next = import_config_from_path(shared, &src)?;
     apply_dock_policy(app, next.show_in_dock);
-    let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next.clone() });
+    let _ = app.emit(
+        "config-replaced",
+        ConfigReplacedEvent {
+            config: next.clone(),
+        },
+    );
     Ok(Some(next))
 }
 
@@ -664,11 +760,41 @@ async fn app_icon(name: String) -> Option<String> {
 }
 
 fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let export_item = MenuItem::with_id(handle, MENU_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
-    let import_item = MenuItem::with_id(handle, MENU_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
-    let export_prof_item = MenuItem::with_id(handle, MENU_EXPORT_PROFILES, "すべてのプロファイルを書き出す…", true, None::<&str>)?;
-    let import_prof_item = MenuItem::with_id(handle, MENU_IMPORT_PROFILES, "プロファイルを読み込む…", true, None::<&str>)?;
-    let toggle_log_item = MenuItem::with_id(handle, MENU_TOGGLE_LOG, "受信ログを表示 / 隠す", true, Some("CmdOrCtrl+L"))?;
+    let export_item = MenuItem::with_id(
+        handle,
+        MENU_EXPORT_CONFIG,
+        "設定を書き出す…",
+        true,
+        None::<&str>,
+    )?;
+    let import_item = MenuItem::with_id(
+        handle,
+        MENU_IMPORT_CONFIG,
+        "設定を読み込む…",
+        true,
+        None::<&str>,
+    )?;
+    let export_prof_item = MenuItem::with_id(
+        handle,
+        MENU_EXPORT_PROFILES,
+        "すべてのプロファイルを書き出す…",
+        true,
+        None::<&str>,
+    )?;
+    let import_prof_item = MenuItem::with_id(
+        handle,
+        MENU_IMPORT_PROFILES,
+        "プロファイルを読み込む…",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_log_item = MenuItem::with_id(
+        handle,
+        MENU_TOGGLE_LOG,
+        "受信ログを表示 / 隠す",
+        true,
+        Some("CmdOrCtrl+L"),
+    )?;
 
     let menu = Menu::default(handle)?;
     attach_about_and_help(handle, &menu)?;
@@ -734,7 +860,10 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
 }
 
 /// Replaces the default About item (to show the copyright) and fills the Help menu.
-fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: &Menu<R>) -> tauri::Result<()> {
+fn attach_about_and_help<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
+    menu: &Menu<R>,
+) -> tauri::Result<()> {
     let about = PredefinedMenuItem::about(
         handle,
         Some("PadKey について"),
@@ -749,10 +878,18 @@ fn attach_about_and_help<R: tauri::Runtime>(handle: &tauri::AppHandle<R>, menu: 
         }),
     )?;
     let help_item = MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
-    let report_item = MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を知らせる…", true, None::<&str>)?;
+    let report_item = MenuItem::with_id(
+        handle,
+        MENU_REPORT_BUG,
+        "不具合を知らせる…",
+        true,
+        None::<&str>,
+    )?;
     let mut help_menu = None;
     for (i, item) in menu.items()?.into_iter().enumerate() {
-        let tauri::menu::MenuItemKind::Submenu(sub) = item else { continue };
+        let tauri::menu::MenuItemKind::Submenu(sub) = item else {
+            continue;
+        };
         let text = sub.text().unwrap_or_default();
         // On macOS the first submenu is the app menu, whose first item is About.
         if cfg!(target_os = "macos") && i == 0 {
@@ -812,7 +949,9 @@ fn apply_dock_policy(app: &tauri::AppHandle, show_in_dock: bool) {
 
 #[cfg(target_os = "macos")]
 fn toggle_show_in_dock(app: &tauri::AppHandle) {
-    let Some(shared) = app.try_state::<Arc<Shared>>() else { return };
+    let Some(shared) = app.try_state::<Arc<Shared>>() else {
+        return;
+    };
     let current = {
         let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
         rt.config.show_in_dock
@@ -822,15 +961,22 @@ fn toggle_show_in_dock(app: &tauri::AppHandle) {
             apply_dock_policy(app, next.show_in_dock);
             if next.show_in_dock
                 && let Some(w) = app.get_webview_window("main")
-                    && w.is_visible().unwrap_or(false) {
-                        show_main_window(app);
-                    }
+                && w.is_visible().unwrap_or(false)
+            {
+                show_main_window(app);
+            }
             let _ = app.emit("config-replaced", ConfigReplacedEvent { config: next });
         }
         Err(e) => {
             eprintln!("PadKey: {e}");
             apply_dock_policy(app, current);
-            let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+            let _ = app.emit(
+                "config-io",
+                ConfigIoEvent {
+                    log: None,
+                    error: Some(e),
+                },
+            );
         }
     }
 }
@@ -847,7 +993,13 @@ fn toggle_autostart(app: &tauri::AppHandle) {
     if let Err(e) = res {
         let msg = format!("ログイン時の起動を切り替えられませんでした: {e}");
         eprintln!("PadKey: {msg}");
-        let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(msg) });
+        let _ = app.emit(
+            "config-io",
+            ConfigIoEvent {
+                log: None,
+                error: Some(msg),
+            },
+        );
     }
     let next_enabled = manager.is_enabled().unwrap_or(currently_enabled);
     if let Some(item) = app.try_state::<AutostartMenuItem>() {
@@ -861,8 +1013,20 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
     let initial_autostart = app.autolaunch().is_enabled().unwrap_or(false);
 
     let open_item = MenuItem::with_id(handle, TRAY_OPEN, "PadKey を開く", true, None::<&str>)?;
-    let export_item = MenuItem::with_id(handle, TRAY_EXPORT_CONFIG, "設定を書き出す…", true, None::<&str>)?;
-    let import_item = MenuItem::with_id(handle, TRAY_IMPORT_CONFIG, "設定を読み込む…", true, None::<&str>)?;
+    let export_item = MenuItem::with_id(
+        handle,
+        TRAY_EXPORT_CONFIG,
+        "設定を書き出す…",
+        true,
+        None::<&str>,
+    )?;
+    let import_item = MenuItem::with_id(
+        handle,
+        TRAY_IMPORT_CONFIG,
+        "設定を読み込む…",
+        true,
+        None::<&str>,
+    )?;
     let autostart_item = CheckMenuItem::with_id(
         handle,
         TRAY_AUTOSTART,
@@ -930,13 +1094,14 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
                     button_state: MouseButtonState::Up,
                     ..
                 } = event
-                {
-                    show_main_window(tray.app_handle());
-                }
+            {
+                show_main_window(tray.app_handle());
+            }
         });
     #[cfg(target_os = "macos")]
     {
-        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
+        let icon =
+            tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template@2x.png"))?;
         builder = builder.icon(icon);
     }
     #[cfg(not(target_os = "macos"))]
@@ -970,7 +1135,11 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             return;
         }
         MENU_HELP | MENU_REPORT_BUG => {
-            let url = if id == MENU_HELP { HELP_URL } else { ISSUES_URL };
+            let url = if id == MENU_HELP {
+                HELP_URL
+            } else {
+                ISSUES_URL
+            };
             if let Err(e) = sender::open_target(url) {
                 eprintln!("could not open {url}: {e}");
             }
@@ -981,8 +1150,8 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             let _ = app.emit("toggle-log", ());
             return;
         }
-        MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG | MENU_EXPORT_PROFILES
-        | MENU_IMPORT_PROFILES => {}
+        MENU_EXPORT_CONFIG | TRAY_EXPORT_CONFIG | MENU_IMPORT_CONFIG | TRAY_IMPORT_CONFIG
+        | MENU_EXPORT_PROFILES | MENU_IMPORT_PROFILES => {}
         _ => return,
     }
     let app = app.clone();
@@ -999,41 +1168,74 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                 Ok(Some(path)) => {
                     let _ = app.emit(
                         "config-io",
-                        ConfigIoEvent { log: Some(format!("設定を書き出しました ({path})")), error: None },
+                        ConfigIoEvent {
+                            log: Some(format!("設定を書き出しました ({path})")),
+                            error: None,
+                        },
                     );
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent {
+                            log: None,
+                            error: Some(e),
+                        },
+                    );
                 }
             },
             MENU_IMPORT_CONFIG => match run_import_config(&app, &shared) {
                 Ok(Some(_)) => {
                     let _ = app.emit(
                         "config-io",
-                        ConfigIoEvent { log: Some("設定を読み込みました".into()), error: None },
+                        ConfigIoEvent {
+                            log: Some("設定を読み込みました".into()),
+                            error: None,
+                        },
                     );
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent {
+                            log: None,
+                            error: Some(e),
+                        },
+                    );
                 }
             },
             MENU_EXPORT_PROFILES => match run_export_profiles(&app, &shared, None) {
                 Ok(Some(path)) => {
                     let _ = app.emit(
                         "config-io",
-                        ConfigIoEvent { log: Some(format!("プロファイルを書き出しました ({path})")), error: None },
+                        ConfigIoEvent {
+                            log: Some(format!("プロファイルを書き出しました ({path})")),
+                            error: None,
+                        },
                     );
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent {
+                            log: None,
+                            error: Some(e),
+                        },
+                    );
                 }
             },
             MENU_IMPORT_PROFILES => {
                 if let Err(e) = run_import_profiles(&app, &shared) {
-                    let _ = app.emit("config-io", ConfigIoEvent { log: None, error: Some(e) });
+                    let _ = app.emit(
+                        "config-io",
+                        ConfigIoEvent {
+                            log: None,
+                            error: Some(e),
+                        },
+                    );
                 }
             }
             _ => {}
@@ -1066,7 +1268,9 @@ fn accessibility(prompt: bool) -> bool {
         #[cfg(target_os = "macos")]
         if !trusted {
             let _ = std::process::Command::new("/usr/bin/open")
-                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                .arg(
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                )
                 .status();
         }
         trusted
@@ -1092,7 +1296,10 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            let dir = app.path().app_config_dir().map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
+            let dir = app
+                .path()
+                .app_config_dir()
+                .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             let (rt, problem) = Runtime::load(dir.join("config.json"));
             if let Some(p) = &problem {
                 eprintln!("PadKey: {p}");
@@ -1109,8 +1316,12 @@ pub fn run() {
             let midi_state = Arc::new(midi::MidiState::default());
             app.manage(midi_state.clone());
             let handler: midi::Handler = Arc::new(move |port, message| match message {
-                midi::MidiMessage::NoteOn { channel, note, .. } => shared.on_note(&port.name, *channel, *note, true),
-                midi::MidiMessage::NoteOff { channel, note, .. } => shared.on_note(&port.name, *channel, *note, false),
+                midi::MidiMessage::NoteOn { channel, note, .. } => {
+                    shared.on_note(&port.name, *channel, *note, true)
+                }
+                midi::MidiMessage::NoteOff { channel, note, .. } => {
+                    shared.on_note(&port.name, *channel, *note, false)
+                }
                 _ => {}
             });
             midi::start(app.handle().clone(), midi_state, handler);
@@ -1170,18 +1381,29 @@ mod tests {
         assert!(info.has_update);
         assert_eq!(info.url, "https://padkey.booth.pm/items/1");
 
-        let same = parse_latest_manifest(r#"{"format":"padkey-latest","version":"v0.1.0"}"#, "0.1.0").unwrap();
+        let same =
+            parse_latest_manifest(r#"{"format":"padkey-latest","version":"v0.1.0"}"#, "0.1.0")
+                .unwrap();
         assert!(!same.has_update);
         assert_eq!(same.url, RELEASES_PAGE_URL);
 
-        let evil = r#"{"format":"padkey-latest","version":"9.0.0","url":"https://evil.example/booth.pm"}"#;
-        assert_eq!(parse_latest_manifest(evil, "0.1.0").unwrap().url, RELEASES_PAGE_URL);
+        let evil =
+            r#"{"format":"padkey-latest","version":"9.0.0","url":"https://evil.example/booth.pm"}"#;
+        assert_eq!(
+            parse_latest_manifest(evil, "0.1.0").unwrap().url,
+            RELEASES_PAGE_URL
+        );
         assert!(parse_latest_manifest(r#"{"format":"x","version":"1.0.0"}"#, "0.1.0").is_err());
-        assert!(parse_latest_manifest(r#"{"format":"padkey-latest","version":"abc"}"#, "0.1.0").is_err());
+        assert!(
+            parse_latest_manifest(r#"{"format":"padkey-latest","version":"abc"}"#, "0.1.0")
+                .is_err()
+        );
 
         assert!(is_allowed_external_url("https://booth.pm/ja/items/1"));
         assert!(is_allowed_external_url("https://note.com/someone/n/abc"));
-        assert!(is_allowed_external_url("https://github.com/smememe/padkey/releases"));
+        assert!(is_allowed_external_url(
+            "https://github.com/smememe/padkey/releases"
+        ));
         assert!(!is_allowed_external_url("https://github.com/other/repo"));
         assert!(!is_allowed_external_url("https://booth.pm.evil.example/"));
         assert!(!is_allowed_external_url("https://user@booth.pm/"));
@@ -1203,18 +1425,27 @@ mod tests {
         assert_eq!(err2, "設定ファイルの形式が新しすぎます (version 99)");
 
         let bundle = config::ProfileBundle::new(Config::default().profiles);
-        let err3 = parse_imported_config(&serde_json::to_string(&bundle).unwrap(), "profiles.json").unwrap_err();
-        assert_eq!(err3, "これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください");
+        let err3 = parse_imported_config(&serde_json::to_string(&bundle).unwrap(), "profiles.json")
+            .unwrap_err();
+        assert_eq!(
+            err3,
+            "これはプロファイルのファイルです。「プロファイルを読み込む…」から読み込んでください"
+        );
     }
 
     #[test]
     fn parse_imported_profiles_validates_format_and_rejects_full_config() {
         let full_cfg = serde_json::to_string(&Config::default()).unwrap();
         let err = parse_imported_profiles(&full_cfg, "config.json").unwrap_err();
-        assert_eq!(err, "これは設定全体のファイルです。「設定を読み込む…」から読み込んでください");
+        assert_eq!(
+            err,
+            "これは設定全体のファイルです。「設定を読み込む…」から読み込んでください"
+        );
 
         let bundle = config::ProfileBundle::new(Config::default().profiles);
-        let parsed = parse_imported_profiles(&serde_json::to_string(&bundle).unwrap(), "profiles.json").unwrap();
+        let parsed =
+            parse_imported_profiles(&serde_json::to_string(&bundle).unwrap(), "profiles.json")
+                .unwrap();
         assert_eq!(parsed, bundle);
         // 2026-11-28 00:00:00 JST = 1795791600 Unix seconds
         assert_eq!(format_date_yyyymmdd(1_795_791_600), "20261128");
@@ -1235,7 +1466,10 @@ mod tests {
         assert!(problem.is_none());
         assert_eq!(rt.config, initial);
 
-        let valid_next = Config { long_press_ms: 450, ..Default::default() };
+        let valid_next = Config {
+            long_press_ms: 450,
+            ..Default::default()
+        };
         let released = rt.replace_config(valid_next.clone()).unwrap();
         assert!(released.is_empty());
         assert_eq!(rt.config, valid_next);

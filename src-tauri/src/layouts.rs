@@ -35,16 +35,23 @@ pub struct Layout {
 
 impl Layout {
     pub fn port_matches(&self, port_name: &str) -> bool {
-        port_name.to_lowercase().contains(&self.matcher.port.to_lowercase())
+        port_name
+            .to_lowercase()
+            .contains(&self.matcher.port.to_lowercase())
     }
 }
 
-const BUILT_IN: &[&str] = &[include_str!("../../src/layouts/fm1.json"), include_str!("../../src/layouts/smc-pad-pocket.json")];
+const BUILT_IN: &[&str] = &[
+    include_str!("../../src/layouts/fm1.json"),
+    include_str!("../../src/layouts/smc-pad-pocket.json"),
+];
 
 pub fn built_in() -> Vec<Layout> {
     BUILT_IN
         .iter()
-        .map(|json| serde_json::from_str(json).expect("built-in layout JSON is valid (checked by tests)"))
+        .map(|json| {
+            serde_json::from_str(json).expect("built-in layout JSON is valid (checked by tests)")
+        })
         .collect()
 }
 
@@ -77,7 +84,9 @@ impl Index {
     pub fn new(layouts: Vec<Layout>, instances: &[Instance]) -> Self {
         let mut entries = Vec::new();
         for inst in instances {
-            let Some(li) = layouts.iter().position(|l| l.id == inst.layout) else { continue };
+            let Some(li) = layouts.iter().position(|l| l.id == inst.layout) else {
+                continue;
+            };
             let mut notes = HashMap::new();
             for c in layouts[li].controls.iter().filter(|c| !c.inactive) {
                 if c.kind == "knob" {
@@ -105,7 +114,11 @@ impl Index {
                 continue;
             }
             if let Some((key, is_knob)) = notes.get(&(note as i32)) {
-                return Some(Hit { instance: inst.id.clone(), key: key.clone(), is_knob: *is_knob });
+                return Some(Hit {
+                    instance: inst.id.clone(),
+                    key: key.clone(),
+                    is_knob: *is_knob,
+                });
             }
         }
         None
@@ -120,11 +133,20 @@ mod tests {
     #[test]
     fn finds_fm1_and_both_smc_pads() {
         let mut devices = Config::default().devices;
-        devices.push(Instance { id: "smc-2".into(), layout: "smc-pad-pocket".into(), name: "2".into(), shift: 16, channel: None });
+        devices.push(Instance {
+            id: "smc-2".into(),
+            layout: "smc-pad-pocket".into(),
+            name: "2".into(),
+            shift: 16,
+            channel: None,
+        });
         let idx = Index::new(built_in(), &devices);
         assert_eq!(idx.find("FM-1", 1, 41).unwrap().binding_key(), "fm1/btn.FX");
         let knob = idx.find("FM-1", 1, 97).unwrap();
-        assert_eq!((knob.binding_key().as_str(), knob.is_knob), ("fm1/knob.KNOB1:ccw", true));
+        assert_eq!(
+            (knob.binding_key().as_str(), knob.is_knob),
+            ("fm1/knob.KNOB1:ccw", true)
+        );
         let port = "SINCO SMC-PAD Pocket-Master";
         assert_eq!(idx.find(port, 10, 36).unwrap().binding_key(), "smc-1/pad.1");
         assert_eq!(idx.find(port, 10, 55).unwrap().binding_key(), "smc-2/pad.4");
