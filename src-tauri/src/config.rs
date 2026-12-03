@@ -134,7 +134,7 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
             }
             for s in steps {
                 if matches!(s, Action::Key { hold: true, .. }) {
-                    return Err("マクロの中のホットキーは「押し続ける」にできません".into());
+                    return Err("マクロの中のショートカットは「押し続ける」にできません".into());
                 }
                 validate_action(s, true)?;
             }

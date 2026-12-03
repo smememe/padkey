@@ -4,7 +4,7 @@
 import { MODIFIERS, shortcutText, recordShortcut } from './keys.js';
 
 export const ACTION_TYPES = [
-  { id: 'key', name: 'ホットキー' },
+  { id: 'key', name: 'ショートカット' },
   { id: 'menu', name: 'メニュー' },
   { id: 'mouse', name: 'マウス' },
   { id: 'text', name: 'テキスト' },
@@ -651,7 +651,7 @@ function sequenceEditor(action, commit, ctx) {
 }
 
 /**
- * Type chips (ホットキー / メニュー / …) above the editor.
+ * Type chips (ショートカット / メニュー / …) above the editor.
  * When `current` is chosen, shows only that type chip with a clear (×) button next to it;
  * when nothing is chosen yet, shows all 6 type buttons.
  */
