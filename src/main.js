@@ -958,7 +958,7 @@ function slotEditor(key, n, isKnob) {
     fold.open = !!b.longPress || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
     const summary = document.createElement('summary');
     // Same look as the profile switcher: the name with a down triangle to its right.
-    summary.innerHTML = '<span>長押しにも割り当てる</span><svg class="caret" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
+    summary.innerHTML = '<span>長押しも割り当てる</span><svg class="caret" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
     fold.append(summary);
     fold.addEventListener('toggle', () => {
       if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
