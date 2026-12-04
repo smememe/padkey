@@ -7,10 +7,6 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 - 画面上のボタンやノブをクリックして、操作を割り当てることができます。割り当てた内容がアプリのデバイス画面に表示され確認できます。
 - アプリごとに別のアクションをプロファイルとして登録できます。プロファイルは自動で切り替わります。
 
-無料で、PolyForm Shield 1.0.0 ライセンスで公開しています。仕事を含めて自由に使えますが、PadKey を改造・流用して、似たアプリとして配ったり売ったりすることはできません。
-
-公式の配布は GitHub Releases と BOOTH だけです。改造版には、PadKey の名前とアイコンを使わないでください。
-
 ## 対応している機器
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)
 - M-VAVE (SINCO) SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
@@ -119,6 +115,8 @@ PadKey は操作を間をあけずにクリックを続けて送るので、受�
 個人制作のアプリのため、返信や修正はお約束できません。ご了承ください。
 
 ## ライセンス
+無料で、PolyForm Shield 1.0.0 ライセンスで公開しています。制作などの PC 操作に、個人・商用を問わず利用できます。PadKey を改造・流用して、似たアプリとして配ったり売ったりすることはできません。配布は GitHub Releases と BOOTH でのみ行っています。改造版には、PadKey の名前とアイコンを使わないでください。
+
 - PadKey: [PolyForm Shield License 1.0.0](LICENSE) © 2026 Smeagol Kobayashi
 - 使っている部品のライセンス: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 
