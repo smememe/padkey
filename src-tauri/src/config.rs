@@ -327,22 +327,14 @@ impl Default for Config {
             version: VERSION,
             long_press_ms: LONG_PRESS_DEFAULT_MS,
             show_in_dock: false,
-            devices: vec![
-                Instance {
-                    id: "fm1".into(),
-                    layout: "fm1".into(),
-                    name: "FM-1".into(),
-                    shift: 0,
-                    channel: None,
-                },
-                Instance {
-                    id: "smc-1".into(),
-                    layout: "smc-pad-pocket".into(),
-                    name: "SMC-PAD Pocket 1".into(),
-                    shift: 0,
-                    channel: None,
-                },
-            ],
+            // FM-1 only: an SMC-PAD Pocket is added from the "+" menu (本人 12-04).
+            devices: vec![Instance {
+                id: "fm1".into(),
+                layout: "fm1".into(),
+                name: "FM-1".into(),
+                shift: 0,
+                channel: None,
+            }],
             profiles: vec![Profile {
                 id: COMMON_PROFILE.into(),
                 name: "共通プロファイル".into(),

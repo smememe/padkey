@@ -49,7 +49,7 @@ const backend = tauri ? {
   let mockTrusted = !params.has('untrusted');
   const k = (key, mods = []) => ({ type: 'key', key, mods, hold: false });
   const config = {
-    format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.map(i => ({ ...i })),
+    format: 'padkey-config', version: 1, longPressMs: 300, devices: DEFAULT_INSTANCES.filter(i => demo || i.layout === 'fm1').map(i => ({ ...i })),
     profiles: [
       { id: 'common', name: '共通プロファイル', bindings: demo ? {
         'fm1/knob.KNOB1:cw': { label: '拡大', press: k('Equal', ['cmd']) },
@@ -1512,9 +1512,12 @@ async function main() {
     ]);
   };
 
-  $('#add-device').addEventListener('click', e => openMenu(e.currentTarget, [
-    { label: 'SMC-PAD Pocket をもう 1 台登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
-  ]));
+  $('#add-device').addEventListener('click', e => {
+    const hasSmc = instances().some(i => i.layout === 'smc-pad-pocket');
+    openMenu(e.currentTarget, [
+      { label: hasSmc ? 'SMC-PAD Pocket をもう 1 台登録' : 'SMC-PAD Pocket を登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
+    ]);
+  });
   $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   const setLogboxVisible = visible => {

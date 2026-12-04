@@ -134,6 +134,13 @@ mod tests {
     fn finds_fm1_and_both_smc_pads() {
         let mut devices = Config::default().devices;
         devices.push(Instance {
+            id: "smc-1".into(),
+            layout: "smc-pad-pocket".into(),
+            name: "SMC-PAD Pocket 1".into(),
+            shift: 0,
+            channel: None,
+        });
+        devices.push(Instance {
             id: "smc-2".into(),
             layout: "smc-pad-pocket".into(),
             name: "2".into(),
