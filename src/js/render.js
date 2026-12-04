@@ -84,12 +84,14 @@ export function renderLayout(layout, assigned) {
         const ccw = typeof rawCcw === 'object' && rawCcw ? rawCcw.tap : rawCcw;
         const cwInh = !!(typeof rawCw === 'object' && rawCw?.inherited);
         const ccwInh = !!(typeof rawCcw === 'object' && rawCcw?.inherited);
+        const cwNo = !!(typeof rawCw === 'object' && rawCw?.tapNoAction);
+        const ccwNo = !!(typeof rawCcw === 'object' && rawCcw?.tapNoAction);
         if (cw || ccw) {
           g.classList.add('assigned');
           if ((!cw || cwInh) && (!ccw || ccwInh)) g.classList.add('inherited');
         }
-        g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? (cwInh ? ' inherited-text' : '') : ' empty')));
-        g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? (ccwInh ? ' inherited-text' : '') : ' empty')));
+        g.append(fitted(c.x, c.y + c.r + 13, '↻ ' + (cw ?? '—'), 92, 11, 'assign' + (cw ? (cwInh ? ' inherited-text' : '') + (cwNo ? ' no-action' : '') : ' empty')));
+        g.append(fitted(c.x, c.y + c.r + 28, '↺ ' + (ccw ?? '—'), 92, 11, 'assign' + (ccw ? (ccwInh ? ' inherited-text' : '') + (ccwNo ? ' no-action' : '') : ' empty')));
       }
     } else {
       const raw = assigned(c.id);
@@ -98,6 +100,8 @@ export function renderLayout(layout, assigned) {
       const inherited = !!(typeof raw === 'object' && raw?.inherited);
       const icon = typeof raw === 'object' && raw ? (raw.icon ?? null) : null;
       if (inherited) g.classList.add('inherited');
+      // Title or icon set but no tap action yet: drawn greyed out.
+      if (typeof raw === 'object' && raw?.tapNoAction) g.classList.add('tap-no-action');
       const cx = c.x + c.w / 2;
       const big = c.kind === 'pad';
 
