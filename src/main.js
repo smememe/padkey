@@ -1,5 +1,5 @@
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
+  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
 import { isMacosPlatform, setIsMacos, shortcutText } from './js/keys.js';
@@ -402,6 +402,10 @@ function renderStage() {
     swapBtn.setAttribute('aria-checked', String(state.swapMode));
   }
   board.classList.toggle('swap-mode', state.swapMode);
+  if (state.learning) {
+    renderLearningBoard(board, state.layouts[state.learning]);
+    return;
+  }
   if (!inst) return;
   const layout = state.layouts[inst.layout];
   const on = state.connected.has(inst.id);
@@ -425,6 +429,17 @@ function renderStage() {
   }
   board.append(svg);
   markSelected();
+}
+
+/** While registering a unit: the model's figure with the control to press (Pad 1) blinking. */
+function renderLearningBoard(board, layout) {
+  $('#offline').hidden = true;
+  board.classList.remove('disconnected');
+  const svg = renderLayout(layout, () => '');
+  const note = firstNote(layout);
+  const target = layout.controls.find(c => !c.inactive && c.kind !== 'knob' && c.note === note);
+  if (target) svg.querySelector(`[data-control="${CSS.escape(target.id)}"]`)?.classList.add('learn-target');
+  board.append(svg);
 }
 
 /** Drag-and-drop swap on the SVG board while swapMode is active. */
@@ -1433,6 +1448,7 @@ async function main() {
   $('#banner .act').addEventListener('click', () => {
     state.learning = state.unmatched.layout.id;
     state.unmatched = null;
+    renderStage();
     renderBanner();
   });
   $('#banner .cancel').addEventListener('click', () => {
@@ -1515,7 +1531,7 @@ async function main() {
   $('#add-device').addEventListener('click', e => {
     const hasSmc = instances().some(i => i.layout === 'smc-pad-pocket');
     openMenu(e.currentTarget, [
-      { label: hasSmc ? 'SMC-PAD Pocket をもう 1 台登録' : 'SMC-PAD Pocket を登録', action: () => { state.learning = 'smc-pad-pocket'; renderBanner(); } },
+      { label: hasSmc ? 'SMC-PAD Pocket をもう 1 台登録' : 'SMC-PAD Pocket を登録', action: () => { state.learning = 'smc-pad-pocket'; renderStage(); renderBanner(); } },
     ]);
   });
   $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));

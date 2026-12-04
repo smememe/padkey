@@ -209,6 +209,9 @@ body.list-open .appbar-lead { width: 16px; }
 .control.has-long:not(.inactive):hover .face-long, .control.has-long.selected .face-long { fill: color-mix(in srgb, #f4f9ff 10%, #2b2930); }
 .control.has-long:not(.inactive):hover .face-border, .control.has-long.selected .face-border { stroke: var(--selected); stroke-width: 2.8; }
 .control:not(.inactive):hover, .control.selected { filter: drop-shadow(0 0 2px rgba(244, 249, 255, .22)); }
+/* Registering a unit: the control to press blinks (Pad 1). */
+.control.learn-target .face { fill: color-mix(in srgb, var(--select) 45%, #1c1a20); stroke: var(--select); stroke-width: 2.5; animation: learn-blink 1s ease-in-out infinite; }
+@keyframes learn-blink { 50% { fill: #1c1a20; stroke-opacity: .35; } }
 .control.hit .face { fill: color-mix(in srgb, var(--select) 45%, #1c1a20); stroke: var(--select); stroke-width: 2.5; }
 .control.has-long.hit .face { stroke: none; }
 .control.has-long.hit .face-long { fill: color-mix(in srgb, var(--select) 35%, #2b2930); }
