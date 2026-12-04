@@ -60,7 +60,7 @@ pub fn clean_menu_tree(nodes: Vec<MenuNode>, depth: usize, max_depth: usize) -> 
 }
 
 /// Encodes bytes as standard RFC 4648 base64 without adding external crate dependencies.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 pub fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -876,9 +876,12 @@ mod imp {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
+    use std::collections::HashMap;
     use std::collections::HashSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use crate::config::MENU_DEPTH_MAX;
     use std::ffi::c_void;
@@ -906,6 +909,570 @@ mod imp {
         MF_DISABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PWSTR};
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHGetFileInfoW(
+            path: *const u16,
+            file_attributes: u32,
+            psfi: *mut ShFileInfoW,
+            cb_file_info: u32,
+            flags: u32,
+        ) -> usize;
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetIconInfo(hicon: *mut c_void, piconinfo: *mut IconInfo) -> i32;
+        fn DestroyIcon(hicon: *mut c_void) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateCompatibleDC(hdc: *mut c_void) -> *mut c_void;
+        fn DeleteDC(hdc: *mut c_void) -> i32;
+        fn DeleteObject(ho: *mut c_void) -> i32;
+        fn GetObjectW(h: *mut c_void, c: i32, pv: *mut c_void) -> i32;
+        fn GetDIBits(
+            hdc: *mut c_void,
+            hbm: *mut c_void,
+            start: u32,
+            c_lines: u32,
+            lpv_bits: *mut c_void,
+            lpbmi: *mut BitmapInfoHeader,
+            usage: u32,
+        ) -> i32;
+    }
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            hkey: isize,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
+    }
+
+    #[repr(C)]
+    struct ShFileInfoW {
+        hicon: *mut c_void,
+        i_icon: i32,
+        dw_attributes: u32,
+        sz_display_name: [u16; 260],
+        sz_type_name: [u16; 80],
+    }
+
+    #[repr(C)]
+    struct IconInfo {
+        f_icon: i32,
+        x_hotspot: u32,
+        y_hotspot: u32,
+        hbm_mask: *mut c_void,
+        hbm_color: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct Bitmap {
+        bm_type: i32,
+        bm_width: i32,
+        bm_height: i32,
+        bm_width_bytes: i32,
+        bm_planes: u16,
+        bm_bits_pixel: u16,
+        bm_bits: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct BitmapInfoHeader {
+        bi_size: u32,
+        bi_width: i32,
+        bi_height: i32,
+        bi_planes: u16,
+        bi_bit_count: u16,
+        bi_compression: u32,
+        bi_size_image: u32,
+        bi_x_pels_per_meter: i32,
+        bi_y_pels_per_meter: i32,
+        bi_clr_used: u32,
+        bi_clr_important: u32,
+    }
+
+    struct IconGuard(*mut c_void);
+    impl Drop for IconGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    DestroyIcon(self.0);
+                }
+            }
+        }
+    }
+
+    struct BitmapGuard(*mut c_void);
+    impl Drop for BitmapGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    DeleteObject(self.0);
+                }
+            }
+        }
+    }
+
+    struct DcGuard(*mut c_void);
+    impl Drop for DcGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    DeleteDC(self.0);
+                }
+            }
+        }
+    }
+
+    const SHGFI_ICON: u32 = 0x0000_0100;
+    const SHGFI_LARGEICON: u32 = 0x0000_0000;
+    const DIB_RGB_COLORS: u32 = 0;
+    const BI_RGB: u32 = 0;
+    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+    const RRF_RT_REG_EXPAND_SZ: u32 = 0x0000_0004;
+
+    pub(super) fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if width == 0 || height == 0 || rgba.len() != expected {
+            return None;
+        }
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().ok()?;
+            writer.write_image_data(rgba).ok()?;
+        }
+        Some(out)
+    }
+
+    fn read_dib_bgra(
+        hdc: *mut c_void,
+        hbm: *mut c_void,
+        width: i32,
+        height: i32,
+    ) -> Option<Vec<u8>> {
+        if width <= 0 || height <= 0 || width > 256 || height > 256 {
+            return None;
+        }
+        let mut bmi = BitmapInfoHeader {
+            bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+            bi_width: width,
+            bi_height: -height, // top-down DIB
+            bi_planes: 1,
+            bi_bit_count: 32,
+            bi_compression: BI_RGB,
+            bi_size_image: 0,
+            bi_x_pels_per_meter: 0,
+            bi_y_pels_per_meter: 0,
+            bi_clr_used: 0,
+            bi_clr_important: 0,
+        };
+        let mut buf = vec![0u8; (width as usize) * (height as usize) * 4];
+        let lines = unsafe {
+            GetDIBits(
+                hdc,
+                hbm,
+                0,
+                height as u32,
+                buf.as_mut_ptr() as *mut c_void,
+                &mut bmi,
+                DIB_RGB_COLORS,
+            )
+        };
+        if lines == 0 {
+            return None;
+        }
+        Some(buf)
+    }
+
+    fn extract_hicon_rgba(hicon: *mut c_void) -> Option<(u32, u32, Vec<u8>)> {
+        let mut info = IconInfo {
+            f_icon: 0,
+            x_hotspot: 0,
+            y_hotspot: 0,
+            hbm_mask: std::ptr::null_mut(),
+            hbm_color: std::ptr::null_mut(),
+        };
+        if unsafe { GetIconInfo(hicon, &mut info) } == 0 {
+            return None;
+        }
+        let _mask_guard = BitmapGuard(info.hbm_mask);
+        let _color_guard = BitmapGuard(info.hbm_color);
+
+        let hdc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
+        if hdc.is_null() {
+            return None;
+        }
+        let _dc_guard = DcGuard(hdc);
+
+        if !info.hbm_color.is_null() {
+            let mut bm = Bitmap {
+                bm_type: 0,
+                bm_width: 0,
+                bm_height: 0,
+                bm_width_bytes: 0,
+                bm_planes: 0,
+                bm_bits_pixel: 0,
+                bm_bits: std::ptr::null_mut(),
+            };
+            if unsafe {
+                GetObjectW(
+                    info.hbm_color,
+                    std::mem::size_of::<Bitmap>() as i32,
+                    &mut bm as *mut Bitmap as *mut c_void,
+                )
+            } == 0
+            {
+                return None;
+            }
+            let w = bm.bm_width;
+            let h = bm.bm_height.abs();
+            let mut pixels = read_dib_bgra(hdc, info.hbm_color, w, h)?;
+            let mut has_alpha = false;
+            for px in pixels.as_chunks_mut::<4>().0 {
+                px.swap(0, 2); // BGRA -> RGBA
+                if px[3] != 0 {
+                    has_alpha = true;
+                }
+            }
+            if !has_alpha && !info.hbm_mask.is_null() {
+                if let Some(mask) = read_dib_bgra(hdc, info.hbm_mask, w, h) {
+                    for (px, m) in pixels
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(mask.as_chunks::<4>().0.iter())
+                    {
+                        // In an icon AND mask, 0 (black) is opaque and non-zero (white) is transparent.
+                        px[3] = if m[0] == 0 { 255 } else { 0 };
+                    }
+                } else {
+                    for px in pixels.as_chunks_mut::<4>().0 {
+                        px[3] = 255;
+                    }
+                }
+            }
+            return Some((w as u32, h as u32, pixels));
+        }
+
+        // Monochrome icon: hbm_mask has AND mask in the top half and XOR mask in the bottom half.
+        if !info.hbm_mask.is_null() {
+            let mut bm = Bitmap {
+                bm_type: 0,
+                bm_width: 0,
+                bm_height: 0,
+                bm_width_bytes: 0,
+                bm_planes: 0,
+                bm_bits_pixel: 0,
+                bm_bits: std::ptr::null_mut(),
+            };
+            if unsafe {
+                GetObjectW(
+                    info.hbm_mask,
+                    std::mem::size_of::<Bitmap>() as i32,
+                    &mut bm as *mut Bitmap as *mut c_void,
+                )
+            } == 0
+            {
+                return None;
+            }
+            let w = bm.bm_width;
+            let total_h = bm.bm_height.abs();
+            let h = total_h / 2;
+            if h <= 0 {
+                return None;
+            }
+            let raw = read_dib_bgra(hdc, info.hbm_mask, w, total_h)?;
+            let half_bytes = (w as usize) * (h as usize) * 4;
+            let and_mask = &raw[..half_bytes];
+            let xor_mask = &raw[half_bytes..half_bytes * 2];
+            let mut pixels = vec![0u8; half_bytes];
+            for ((dst, a), x) in pixels
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(and_mask.as_chunks::<4>().0.iter())
+                .zip(xor_mask.as_chunks::<4>().0.iter())
+            {
+                let opaque = a[0] == 0;
+                dst[0] = x[2];
+                dst[1] = x[1];
+                dst[2] = x[0];
+                dst[3] = if opaque { 255 } else { 0 };
+            }
+            return Some((w as u32, h as u32, pixels));
+        }
+
+        None
+    }
+
+    fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
+        static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+        CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn path_cache() -> &'static Mutex<HashMap<String, String>> {
+        static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+        CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn remember_app_path(stem: &str, full_path: &str) {
+        let key = stem.trim().to_lowercase();
+        if key.is_empty() || full_path.trim().is_empty() {
+            return;
+        }
+        path_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, full_path.to_string());
+    }
+
+    fn icon_for_exe_path(path: &str) -> Option<String> {
+        let key = format!("path:{}", path.trim().to_lowercase());
+        if let Some(cached) = icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+            .cloned()
+        {
+            return cached;
+        }
+
+        let wide: Vec<u16> = path.encode_utf16().chain(once(0)).collect();
+        let mut shfi = ShFileInfoW {
+            hicon: std::ptr::null_mut(),
+            i_icon: 0,
+            dw_attributes: 0,
+            sz_display_name: [0; 260],
+            sz_type_name: [0; 80],
+        };
+        let ok = unsafe {
+            SHGetFileInfoW(
+                wide.as_ptr(),
+                0,
+                &mut shfi,
+                std::mem::size_of::<ShFileInfoW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON,
+            )
+        };
+        let _icon_guard = IconGuard(shfi.hicon);
+
+        let url = if ok != 0 && !shfi.hicon.is_null() {
+            extract_hicon_rgba(shfi.hicon)
+                .and_then(|(w, h, rgba)| encode_rgba_png(w, h, &rgba))
+                .map(|bytes| format!("data:image/png;base64,{}", base64_encode(&bytes)))
+        } else {
+            None
+        };
+
+        icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, url.clone());
+        url
+    }
+
+    fn reg_read_default_string(root: isize, sub_key: &str) -> Option<String> {
+        let sub_w: Vec<u16> = sub_key.encode_utf16().chain(once(0)).collect();
+        let mut size_bytes: u32 = 0;
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                sub_w.as_ptr(),
+                std::ptr::null(),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut size_bytes,
+            )
+        };
+        if status != 0 || size_bytes < 2 {
+            return None;
+        }
+        let mut buf = vec![0u16; (size_bytes as usize).div_ceil(2)];
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                sub_w.as_ptr(),
+                std::ptr::null(),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr() as *mut c_void,
+                &mut size_bytes,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let nul_pos = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let raw = String::from_utf16_lossy(&buf[..nul_pos]);
+        let cleaned = raw.trim().trim_matches('"').trim().to_string();
+        if cleaned.is_empty() {
+            None
+        } else {
+            Some(cleaned)
+        }
+    }
+
+    fn find_exe_in_app_paths(stem: &str) -> Option<String> {
+        let exe = if stem.to_lowercase().ends_with(".exe") {
+            stem.to_string()
+        } else {
+            format!("{stem}.exe")
+        };
+        let sub_key = format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{exe}");
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            if let Some(p) = reg_read_default_string(root, &sub_key)
+                && Path::new(&p).is_file()
+            {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    fn find_exe_in_running_windows(stem_lower: &str) -> Option<String> {
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                return BOOL(1);
+            }
+            let mut pid: u32 = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            if pid != 0 {
+                let list = unsafe { &mut *(lparam.0 as *mut Vec<u32>) };
+                list.push(pid);
+            }
+            BOOL(1)
+        }
+        let mut pids: Vec<u32> = Vec::new();
+        let lparam = LPARAM(&mut pids as *mut Vec<u32> as isize);
+        let _ = unsafe { EnumWindows(Some(enum_cb), lparam) };
+        let mut seen = HashSet::new();
+        for pid in pids {
+            if !seen.insert(pid) {
+                continue;
+            }
+            if let Some(full) = process_image_path(pid)
+                && let Some(name) = app_name_from_path(&full)
+            {
+                remember_app_path(&name, &full);
+                if name.to_lowercase() == stem_lower {
+                    return Some(full);
+                }
+            }
+        }
+        None
+    }
+
+    fn find_exe_in_install_dirs(stem_lower: &str) -> Option<String> {
+        use std::collections::VecDeque;
+
+        const MAX_DEPTH: usize = 4;
+        const MAX_VISITED: usize = 4000;
+        const TIME_BUDGET: Duration = Duration::from_millis(250);
+
+        let target_file = if stem_lower.ends_with(".exe") {
+            stem_lower.to_string()
+        } else {
+            format!("{stem_lower}.exe")
+        };
+        let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
+        for env_key in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Ok(v) = std::env::var(env_key)
+                && !v.trim().is_empty()
+            {
+                let p = PathBuf::from(v);
+                if p.is_dir() {
+                    queue.push_back((p, 0));
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("LOCALAPPDATA")
+            && !v.trim().is_empty()
+        {
+            let p = PathBuf::from(v).join("Programs");
+            if p.is_dir() {
+                queue.push_back((p, 0));
+            }
+        }
+
+        let deadline = Instant::now() + TIME_BUDGET;
+        let mut visited: usize = 0;
+
+        while let Some((dir, depth)) = queue.pop_front() {
+            if visited >= MAX_VISITED || Instant::now() >= deadline {
+                break;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                visited += 1;
+                if visited >= MAX_VISITED || Instant::now() >= deadline {
+                    return None;
+                }
+                let fname = entry.file_name().to_string_lossy().to_lowercase();
+                let path = entry.path();
+                if fname == target_file && path.is_file() {
+                    return Some(path.display().to_string());
+                }
+                if depth + 1 < MAX_DEPTH && path.is_dir() {
+                    queue.push_back((path, depth + 1));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_exe_for_name(app_name: &str) -> Option<String> {
+        let clean = app_name.trim();
+        if clean.is_empty() {
+            return None;
+        }
+        if Path::new(clean).is_file() {
+            return Some(clean.to_string());
+        }
+        let lower = clean.to_lowercase();
+        if let Some(cached_path) = path_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&lower)
+            .cloned()
+            && Path::new(&cached_path).is_file()
+        {
+            return Some(cached_path);
+        }
+        if let Some(found) = find_exe_in_running_windows(&lower) {
+            return Some(found);
+        }
+        if let Some(found) = find_exe_in_app_paths(clean) {
+            remember_app_path(clean, &found);
+            return Some(found);
+        }
+        if let Some(found) = find_exe_in_install_dirs(&lower) {
+            remember_app_path(clean, &found);
+            return Some(found);
+        }
+        None
+    }
 
     #[link(name = "version")]
     unsafe extern "system" {
@@ -1024,7 +1591,9 @@ mod imp {
 
     fn app_name_for_pid(pid: u32) -> Option<String> {
         let full = process_image_path(pid)?;
-        app_name_from_path(&full)
+        let name = app_name_from_path(&full)?;
+        remember_app_path(&name, &full);
+        Some(name)
     }
 
     fn is_taskbar_window(hwnd: HWND) -> bool {
@@ -1132,13 +1701,21 @@ mod imp {
                 {
                     continue;
                 }
-                if seen_names.insert(lower) {
+                if seen_names.insert(lower.clone()) {
+                    remember_app_path(&name, &full);
                     let label = file_description_from_path(&full);
+                    let icon = icon_for_exe_path(&full);
+                    if icon.is_some() {
+                        icon_cache()
+                            .lock()
+                            .unwrap_or_else(|p| p.into_inner())
+                            .insert(format!("name:{lower}"), icon.clone());
+                    }
                     out.push(AppInfo {
                         pid: pid as i32,
                         name,
                         label,
-                        icon: None,
+                        icon,
                     });
                 }
             }
@@ -1146,8 +1723,26 @@ mod imp {
         Ok(out)
     }
 
-    pub fn app_icon(_app_name: &str) -> Option<String> {
-        None
+    pub fn app_icon(app_name: &str) -> Option<String> {
+        let clean = app_name.trim();
+        if clean.is_empty() {
+            return None;
+        }
+        let key = format!("name:{}", clean.to_lowercase());
+        if let Some(cached) = icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+            .cloned()
+        {
+            return cached;
+        }
+        let url = find_exe_for_name(clean).and_then(|path| icon_for_exe_path(&path));
+        icon_cache()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, url.clone());
+        url
     }
 
     /// 1. Fast non-intrusive Win32 `HMENU` reader (works for standard Win32 menu bars without opening popups).
@@ -1764,6 +2359,28 @@ mod tests {
         // Matching against the stem returned by frontmost_app() succeeds across versions.
         let matched = cfg.profile_for_app(&stem_2027).unwrap();
         assert_eq!(matched.id, "app:photoshop");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn encodes_and_decodes_rgba_png_round_trip() {
+        let rgba: Vec<u8> = vec![
+            255, 0, 0, 255, // red
+            0, 255, 0, 128, // semi-transparent green
+            0, 0, 255, 255, // blue
+            255, 255, 0, 0, // transparent yellow
+        ];
+        let png_bytes = imp::encode_rgba_png(2, 2, &rgba).expect("PNG encode failed");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png_bytes));
+        let mut reader = decoder.read_info().expect("PNG decode header failed");
+        let mut decoded = vec![0u8; reader.output_buffer_size().unwrap()];
+        let info = reader
+            .next_frame(&mut decoded)
+            .expect("PNG decode frame failed");
+        assert_eq!(info.width, 2);
+        assert_eq!(info.height, 2);
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert_eq!(&decoded[..info.buffer_size()], rgba.as_slice());
     }
 
     #[cfg(target_os = "macos")]
