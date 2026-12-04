@@ -2,6 +2,7 @@
 // waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
 
 import { MODIFIERS, modifierChipLabel, shortcutText, recordShortcut } from './keys.js';
+import { TEXT_TOKEN_CHIPS, expandTextTemplate, hasDateTimeToken } from './text-template.js';
 
 export const ACTION_TYPES = [
   { id: 'key', name: 'ショートカット' },
@@ -560,9 +561,49 @@ function textEditor(action, commit, ctx, inSequence) {
   area.rows = 3;
   area.value = action.text;
   area.setAttribute('aria-label', '入力するテキスト');
+
+  const preview = el('p', 'text-preview');
+  const updatePreview = () => {
+    const val = area.value;
+    if (hasDateTimeToken(val)) {
+      preview.hidden = false;
+      preview.textContent = `入力イメージ: ${expandTextTemplate(val)}`;
+    } else {
+      preview.hidden = true;
+      preview.textContent = '';
+    }
+  };
+  updatePreview();
+
+  area.addEventListener('input', updatePreview);
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
-  const out = [area, el('p', 'hint-small', '指定の文字列を入力します。')];
-  return out;
+
+  const tokenBar = el('div', 'chips text-tokens');
+  for (const item of TEXT_TOKEN_CHIPS) {
+    const btn = el('button', 'chip-filter text-token-chip', item.label);
+    btn.type = 'button';
+    btn.title = item.title;
+    btn.addEventListener('click', () => {
+      const start = area.selectionStart ?? area.value.length;
+      const end = area.selectionEnd ?? area.value.length;
+      const next = area.value.slice(0, start) + item.token + area.value.slice(end);
+      area.value = next;
+      updatePreview();
+      commit({ ...action, text: next });
+    });
+    tokenBar.append(btn);
+  }
+
+  return [
+    area,
+    tokenBar,
+    preview,
+    el(
+      'p',
+      'hint-small',
+      '指定の文字列を入力します。{datetime}・{date}・{time}・{yyyy}・{MM}・{dd}・{HH}・{mm}・{ss} は実行時の日時に置き換わります。',
+    ),
+  ];
 }
 
 function openEditor(action, commit, ctx, inSequence) {

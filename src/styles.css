@@ -389,3 +389,6 @@ body.list-open .appbar-lead { width: 16px; }
 .menu-leaf:hover { background: rgba(208, 188, 255, .14); color: var(--md-primary); }
 .menu-leaf.current { background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 500; }
 .menu-leaf.is-disabled, .menu-branch.is-disabled > .menu-branch-title { opacity: .5; }
+.text-tokens { margin-top: 6px; }
+.text-token-chip { font-size: 11px; padding: 3px 9px; }
+.text-preview { margin: 6px 0 0; font-size: 12px; color: var(--on-surface-var); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
