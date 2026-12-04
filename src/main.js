@@ -67,12 +67,12 @@ const backend = tauri ? {
         'fm1/btn.OCT+': { label: 'ブラシ拡大', press: k('BracketRight') },
         'fm1/btn.FX': { label: '取り消し', press: k('KeyZ', ['cmd']) },
         'fm1/btn.SEL': { press: k('KeyZ', ['cmd', 'shift']) },
-        'fm1/btn.HOME': { label: '保存', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longPress: k('KeyS', ['cmd', 'shift']) },
+        'fm1/btn.HOME': { label: '保存', icon: 'save', press: k('KeyS', ['cmd']), longLabel: '別名で保存', longIcon: 'copy', longPress: k('KeyS', ['cmd', 'shift']) },
         'fm1/btn.REC': { longLabel: '書き出し', longPress: k('KeyE', ['cmd', 'shift']) },
-        'fm1/key.53': { label: 'ペン', press: k('KeyP'), longLabel: '鉛筆', longPress: k('KeyB') },
+        'fm1/key.53': { label: 'ペン', icon: 'pen', press: k('KeyP'), longLabel: '鉛筆', longIcon: 'pencil', longPress: k('KeyB') },
         'fm1/key.55': { label: '消しゴム', press: k('KeyE') },
         'fm1/key.60': { label: 'スポイト', press: { type: 'key', key: 'AltLeft', mods: [], hold: true } },
-        'smc-1/pad.1': { label: '取り消し', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longPress: k('KeyZ', ['cmd', 'shift']) },
+        'smc-1/pad.1': { label: '取り消し', icon: 'undo-2', press: k('KeyZ', ['cmd']), longLabel: 'やり直し', longIcon: 'redo-2', longPress: k('KeyZ', ['cmd', 'shift']) },
       } : {} },
       ...(demo ? [{
         id: 'app:clip-studio-paint',
@@ -225,11 +225,13 @@ function displayText(key) {
   // A title without an action is still shown, greyed out, so the owner sees it does nothing yet.
   const tap = b.press ? (b.label || actionText(b.press)) : (b.label || null);
   const tapNoAction = !b.press && Boolean(b.label || b.icon);
-  const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
+  const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : (b.longLabel || null);
+  const longNoAction = !b.longPress && Boolean(b.longLabel || b.longIcon);
   const icon = b.icon || null;
-  if (!tap && !long && !icon) return null;
-  if (!long && !inherited && !icon && !tapNoAction) return tap;
-  return { tap, long, inherited, icon, tapNoAction };
+  const longIcon = b.longIcon || null;
+  if (!tap && !long && !icon && !longIcon) return null;
+  if (!long && !longIcon && !inherited && !icon && !tapNoAction) return tap;
+  return { tap, long, inherited, icon, longIcon, tapNoAction, longNoAction };
 }
 
 // ---------- menus and messages ----------
@@ -735,10 +737,12 @@ function listRows(inst, layout) {
       const inherited = isInherited(fullKey);
       const name = (c.label ?? c.id) + arrow;
       const icon = b.icon && Object.hasOwn(ICONS, b.icon) ? b.icon : null;
+      const longIcon = b.longIcon && Object.hasOwn(ICONS, b.longIcon) ? b.longIcon : null;
       const hasTap = !!(b.press || b.label || icon);
+      const hasLong = !!(b.longPress || b.longLabel || longIcon);
       if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited, icon });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
-      if (b.longPress) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
+      if (hasLong) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: b.longPress ? actionText(b.longPress) : '', long: hasTap, parent: name, inherited, icon: longIcon });
     }
   }
   return rows;
@@ -1011,7 +1015,7 @@ function slotEditor(key, n, isKnob) {
     // Folded at first; open when a long press is set or being set, or the user opened it.
     const fold = document.createElement('details');
     fold.className = 'long-fold';
-    fold.open = !!b.longPress || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
+    fold.open = !!b.longPress || !!b.longLabel || !!b.longIcon || state.drafts.has(`${key}|longPress`) || state.openLong.has(key);
     const summary = document.createElement('summary');
     // Same look as the profile switcher: the name with a down triangle to its right.
     summary.innerHTML = '<span>長押しも割り当てる</span><svg class="caret" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
@@ -1019,7 +1023,12 @@ function slotEditor(key, n, isKnob) {
     fold.addEventListener('toggle', () => {
       if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
     });
-    fold.append(titleField(b.longLabel, v => save(key, { ...b, longLabel: v })));
+    const longRow = document.createElement('div');
+    longRow.className = 'title-row';
+    longRow.append(titleField(b.longLabel, v => save(key, { ...b, longLabel: v })));
+    const { button: longIconBtn, picker: longIconPicker } = iconPicker(b.longIcon, v => save(key, { ...b, longIcon: v }));
+    longRow.append(longIconBtn);
+    fold.append(longRow, longIconPicker);
     const editor = actionEditor({
       key, which: 'longPress',
       title: null,
@@ -1175,7 +1184,7 @@ function stopRecording() {
 
 async function save(key, binding) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
-  const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.press && !clean.longPress;
+  const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.longIcon && !clean.press && !clean.longPress;
   try {
     state.config = await backend.setBinding(key, empty ? null : clean, state.profile);
     renderStage();
