@@ -11,9 +11,9 @@ CLIP STUDIO PAINT や Photoshop でMIDI 機器を左手デバイスとして使�
 
 ## 対応機器
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)
-- M-VAVE (SINCO) SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
+- M-VAVE SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
 
-PadKey は個人が趣味で作っているもので、M-VAVE・SINCO とは関係がありません。製品名は各権利者の商標または製品名です。
+PadKey は個人が趣味で作っているもので、M-VAVEおよびSINCO INTELLIGENT TECHNOLOGY CO., LTD. とは関係がありません。製品名は各権利者の商標または製品名です。
 
 FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github.com/m-vave/fm1_open) で Apache License 2.0 のもと公開している復旧用イメージ (V15) を改変したものです。公開してくださったことに感謝します。
 
