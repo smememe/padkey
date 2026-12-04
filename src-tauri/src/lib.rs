@@ -25,6 +25,8 @@ const TRAY_IMPORT_CONFIG: &str = "tray_import_config";
 const MENU_EXPORT_PROFILES: &str = "export_profiles";
 const MENU_IMPORT_PROFILES: &str = "import_profiles";
 const MENU_TOGGLE_LOG: &str = "toggle_log";
+#[cfg(not(target_os = "macos"))]
+const MENU_QUIT: &str = "file_quit";
 const TRAY_OPEN: &str = "tray_open";
 const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
@@ -759,6 +761,24 @@ async fn app_icon(name: String) -> Option<String> {
         .flatten()
 }
 
+fn build_about_item<R: tauri::Runtime>(
+    handle: &tauri::AppHandle<R>,
+) -> tauri::Result<PredefinedMenuItem<R>> {
+    PredefinedMenuItem::about(
+        handle,
+        Some("PadKey について"),
+        Some(tauri::menu::AboutMetadata {
+            name: Some("PadKey".into()),
+            version: Some(env!("CARGO_PKG_VERSION").into()),
+            copyright: Some(COPYRIGHT.into()),
+            authors: Some(vec!["Smeagol Kobayashi".into()]),
+            license: Some("MIT".into()),
+            website: Some(HELP_URL.into()),
+            ..Default::default()
+        }),
+    )
+}
+
 fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
     let export_item = MenuItem::with_id(
         handle,
@@ -796,95 +816,101 @@ fn build_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<
         Some("CmdOrCtrl+L"),
     )?;
 
-    let menu = Menu::default(handle)?;
-    attach_about_and_help(handle, &menu)?;
-    // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
-    let mut attached = false;
-    for item in menu.items()? {
-        if let tauri::menu::MenuItemKind::Submenu(sub) = item {
-            let text = sub.text().unwrap_or_default();
-            if text == "File" || text == "ファイル" {
-                let _ = sub.set_text("ファイル");
-                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
-                sub.insert(&toggle_log_item, 0)?;
-                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
-                sub.insert(&import_prof_item, 0)?;
-                sub.insert(&export_prof_item, 0)?;
-                sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
-                sub.insert(&import_item, 0)?;
-                sub.insert(&export_item, 0)?;
-                attached = true;
-                break;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let quit_item = MenuItem::with_id(handle, MENU_QUIT, "終了", true, None::<&str>)?;
+        let file_menu = Submenu::with_items(
+            handle,
+            "ファイル",
+            true,
+            &[
+                &export_item,
+                &import_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &export_prof_item,
+                &import_prof_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &toggle_log_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &quit_item,
+            ],
+        )?;
+        let help_item =
+            MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
+        let report_item =
+            MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を報告…", true, None::<&str>)?;
+        let about_item = build_about_item(handle)?;
+        let help_menu = Submenu::with_items(
+            handle,
+            "ヘルプ",
+            true,
+            &[
+                &help_item,
+                &report_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &about_item,
+            ],
+        )?;
+        Menu::with_items(handle, &[&file_menu, &help_menu])
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let menu = Menu::default(handle)?;
+        attach_about_and_help(handle, &menu)?;
+        // If a File submenu already exists in the default menu, prepend our items to it; otherwise insert a "ファイル" submenu.
+        let mut attached = false;
+        for item in menu.items()? {
+            if let tauri::menu::MenuItemKind::Submenu(sub) = item {
+                let text = sub.text().unwrap_or_default();
+                if text == "File" || text == "ファイル" {
+                    let _ = sub.set_text("ファイル");
+                    sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                    sub.insert(&toggle_log_item, 0)?;
+                    sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                    sub.insert(&import_prof_item, 0)?;
+                    sub.insert(&export_prof_item, 0)?;
+                    sub.insert(&PredefinedMenuItem::separator(handle)?, 0)?;
+                    sub.insert(&import_item, 0)?;
+                    sub.insert(&export_item, 0)?;
+                    attached = true;
+                    break;
+                }
             }
         }
+        if !attached {
+            let file_menu = Submenu::with_items(
+                handle,
+                "ファイル",
+                true,
+                &[
+                    &export_item,
+                    &import_item,
+                    &PredefinedMenuItem::separator(handle)?,
+                    &export_prof_item,
+                    &import_prof_item,
+                    &PredefinedMenuItem::separator(handle)?,
+                    &toggle_log_item,
+                    &PredefinedMenuItem::separator(handle)?,
+                    &PredefinedMenuItem::close_window(handle, None)?,
+                ],
+            )?;
+            menu.insert(&file_menu, 1)?;
+        }
+        Ok(menu)
     }
-    if !attached {
-        #[cfg(target_os = "macos")]
-        let file_menu = Submenu::with_items(
-            handle,
-            "ファイル",
-            true,
-            &[
-                &export_item,
-                &import_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &export_prof_item,
-                &import_prof_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &toggle_log_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &PredefinedMenuItem::close_window(handle, None)?,
-            ],
-        )?;
-        #[cfg(not(target_os = "macos"))]
-        let file_menu = Submenu::with_items(
-            handle,
-            "ファイル",
-            true,
-            &[
-                &export_item,
-                &import_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &export_prof_item,
-                &import_prof_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &toggle_log_item,
-                &PredefinedMenuItem::separator(handle)?,
-                &PredefinedMenuItem::quit(handle, None)?,
-            ],
-        )?;
-        let pos = if cfg!(target_os = "macos") { 1 } else { 0 };
-        menu.insert(&file_menu, pos)?;
-    }
-    Ok(menu)
 }
 
-/// Replaces the default About item (to show the copyright) and fills the Help menu.
+/// Replaces the default About item (to show the copyright) and fills the Help menu on macOS.
+#[cfg(target_os = "macos")]
 fn attach_about_and_help<R: tauri::Runtime>(
     handle: &tauri::AppHandle<R>,
     menu: &Menu<R>,
 ) -> tauri::Result<()> {
-    let about = PredefinedMenuItem::about(
-        handle,
-        Some("PadKey について"),
-        Some(tauri::menu::AboutMetadata {
-            name: Some("PadKey".into()),
-            version: Some(env!("CARGO_PKG_VERSION").into()),
-            copyright: Some(COPYRIGHT.into()),
-            authors: Some(vec!["Smeagol Kobayashi".into()]),
-            license: Some("MIT".into()),
-            website: Some(HELP_URL.into()),
-            ..Default::default()
-        }),
-    )?;
+    let about = build_about_item(handle)?;
     let help_item = MenuItem::with_id(handle, MENU_HELP, "PadKey の使い方", true, None::<&str>)?;
-    let report_item = MenuItem::with_id(
-        handle,
-        MENU_REPORT_BUG,
-        "不具合を知らせる…",
-        true,
-        None::<&str>,
-    )?;
+    let report_item =
+        MenuItem::with_id(handle, MENU_REPORT_BUG, "不具合を報告…", true, None::<&str>)?;
     let mut help_menu = None;
     for (i, item) in menu.items()?.into_iter().enumerate() {
         let tauri::menu::MenuItemKind::Submenu(sub) = item else {
@@ -892,8 +918,8 @@ fn attach_about_and_help<R: tauri::Runtime>(
         };
         let text = sub.text().unwrap_or_default();
         // On macOS the first submenu is the app menu, whose first item is About.
-        if cfg!(target_os = "macos") && i == 0 {
-            if sub.items()?.first().is_some() {
+        if i == 0 {
+            if !sub.items()?.is_empty() {
                 sub.remove_at(0)?;
             }
             sub.insert(&about, 0)?;
@@ -913,10 +939,6 @@ fn attach_about_and_help<R: tauri::Runtime>(
     help_menu.set_text("ヘルプ")?;
     help_menu.append(&help_item)?;
     help_menu.append(&report_item)?;
-    if !cfg!(target_os = "macos") {
-        help_menu.append(&PredefinedMenuItem::separator(handle)?)?;
-        help_menu.append(&about)?;
-    }
     Ok(())
 }
 
@@ -1128,6 +1150,14 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             return;
         }
         TRAY_QUIT => {
+            if let Some(shared) = app.try_state::<Arc<Shared>>() {
+                shared.release_all_keys();
+            }
+            app.exit(0);
+            return;
+        }
+        #[cfg(not(target_os = "macos"))]
+        MENU_QUIT => {
             if let Some(shared) = app.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
             }

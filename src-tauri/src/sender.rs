@@ -21,26 +21,66 @@ pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     norm(actual) == norm(wanted)
 }
 
-/// Opens an application, file or folder like a double-click (`open` on macOS).
+/// Opens an application, file or folder like a double-click (`open` on macOS, `ShellExecuteW` on Windows).
 pub fn open_target(target: &str) -> Result<(), String> {
     let path = std::path::Path::new(target);
     if path.is_absolute() && !path.exists() {
         return Err(format!("見つかりません: {target}"));
     }
-    #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("/usr/bin/open")
-        .arg(target)
-        .status();
     #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "start", "", target])
-        .status();
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let status = std::process::Command::new("xdg-open").arg(target).status();
-    match status {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("開けませんでした ({target}, 終了コード {s})")),
-        Err(e) => Err(format!("開けませんでした ({target}): {e}")),
+    {
+        open_target_windows(target)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        #[cfg(target_os = "macos")]
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(target)
+            .status();
+        #[cfg(not(target_os = "macos"))]
+        let status = std::process::Command::new("xdg-open").arg(target).status();
+        match status {
+            Ok(s) if s.success() => Ok(()),
+            Ok(s) => Err(format!("開けませんでした ({target}, 終了コード {s})")),
+            Err(e) => Err(format!("開けませんでした ({target}): {e}")),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_target_windows(target: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::iter::once;
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show_cmd: i32,
+        ) -> isize;
+    }
+
+    const SW_SHOWNORMAL: i32 = 1;
+    let op: Vec<u16> = "open".encode_utf16().chain(once(0)).collect();
+    let file: Vec<u16> = target.encode_utf16().chain(once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if res > 32 {
+        Ok(())
+    } else {
+        Err(format!("開けませんでした ({target}, コード {res})"))
     }
 }
 
@@ -313,18 +353,17 @@ mod imp {
     use std::time::Duration;
 
     use crate::keymap;
-    use windows::Win32::Foundation::POINT;
+    use crate::menus;
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
-    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, ExpandCollapseState_Collapsed, IUIAutomation, IUIAutomationCondition,
-        IUIAutomationElement, IUIAutomationElementArray, IUIAutomationExpandCollapsePattern,
-        IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, TreeScope_Children,
-        TreeScope_Subtree, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId,
-        UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_MenuBarControlTypeId,
-        UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
+        CUIAutomation, ExpandCollapseState_Collapsed, IUIAutomation, IUIAutomationElement,
+        IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern,
+        IUIAutomationLegacyIAccessiblePattern, TreeScope_Children, TreeScope_Subtree,
+        UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
+        UIA_MenuBarControlTypeId, UIA_MenuControlTypeId, UIA_MenuItemControlTypeId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
@@ -333,7 +372,9 @@ mod imp {
         MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetForegroundWindow, SetCursorPos,
+        GetCursorPos, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuState,
+        GetMenuStringW, GetSubMenu, HMENU, MF_BYPOSITION, MF_DISABLED, MF_GRAYED, MF_POPUP,
+        MF_SEPARATOR, PostMessageW, SetCursorPos, WM_COMMAND,
     };
 
     fn send_inputs(inputs: &[INPUT]) -> Result<(), String> {
@@ -459,17 +500,82 @@ mod imp {
         Ok(())
     }
 
-    // ---- UI Automation: menu items ----
+    // ---- Menu items: Win32 HMENU first, UI Automation fallback ----
 
-    fn collect_elements(arr: IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
-        let count = unsafe { arr.Length() }.unwrap_or(0);
-        let mut out = Vec::with_capacity(count.max(0) as usize);
-        for i in 0..count {
-            if let Ok(el) = unsafe { arr.GetElement(i) } {
-                out.push(el);
+    fn win_menu_matches(actual: &str, wanted: &str) -> bool {
+        menu_title_matches(actual, wanted)
+            || menu_title_matches(&menus::clean_win_menu_title(actual), wanted)
+    }
+
+    enum HmenuOutcome {
+        Executed,
+        TopLevelNotFound,
+        Err(String),
+    }
+
+    fn press_win32_hmenu(hwnd: HWND, root_menu: HMENU, path: &[String]) -> HmenuOutcome {
+        let mut cur_menu = root_menu;
+        for (depth, wanted) in path.iter().enumerate() {
+            let count = unsafe { GetMenuItemCount(Some(cur_menu)) };
+            let mut matched_idx: Option<(i32, u32)> = None;
+            for i in 0..count {
+                let pos = i as u32;
+                let state = unsafe { GetMenuState(cur_menu, pos, MF_BYPOSITION) };
+                let is_popup = (state & MF_POPUP.0) != 0;
+                if state == u32::MAX || (!is_popup && (state & MF_SEPARATOR.0) != 0) {
+                    continue;
+                }
+                let mut buf = [0u16; 256];
+                let len = unsafe { GetMenuStringW(cur_menu, pos, Some(&mut buf), MF_BYPOSITION) };
+                if len <= 0 {
+                    continue;
+                }
+                let raw_title = String::from_utf16_lossy(&buf[..len as usize]);
+                if win_menu_matches(&raw_title, wanted) {
+                    matched_idx = Some((i, state));
+                    break;
+                }
             }
+            let Some((idx, state)) = matched_idx else {
+                if depth == 0 {
+                    return HmenuOutcome::TopLevelNotFound;
+                }
+                return HmenuOutcome::Err(format!(
+                    "メニュー「{}」が見つかりません",
+                    path[..=depth].join(" > ")
+                ));
+            };
+            if depth + 1 == path.len() {
+                if (state & (MF_DISABLED.0 | MF_GRAYED.0)) != 0 {
+                    return HmenuOutcome::Err(format!(
+                        "メニュー「{}」は今は使えません (灰色)",
+                        path.join(" > ")
+                    ));
+                }
+                let cmd_id = unsafe { GetMenuItemID(cur_menu, idx) };
+                if cmd_id == u32::MAX {
+                    return HmenuOutcome::Err(format!(
+                        "メニュー「{}」は押せません (サブメニューです)",
+                        path.join(" > ")
+                    ));
+                }
+                if let Err(e) = unsafe {
+                    PostMessageW(Some(hwnd), WM_COMMAND, WPARAM(cmd_id as usize), LPARAM(0))
+                } {
+                    return HmenuOutcome::Err(format!("メニューを押せませんでした ({e})"));
+                }
+                return HmenuOutcome::Executed;
+            }
+            let sub = unsafe { GetSubMenu(cur_menu, idx) };
+            if sub.0.is_null() {
+                return HmenuOutcome::Err(format!(
+                    "メニュー「{}」が見つかりません",
+                    path[..=depth + 1].join(" > ")
+                ));
+            }
+            cur_menu = sub;
         }
-        out
+        HmenuOutcome::Err("メニューが指定されていません".into())
     }
 
     fn element_name(el: &IUIAutomationElement) -> String {
@@ -482,41 +588,6 @@ mod imp {
         unsafe { el.CurrentIsEnabled() }
             .map(|b| b.as_bool())
             .unwrap_or(true)
-    }
-
-    /// Strips access-key mnemonics such as "ファイル(&F)" or "&File" so "ファイル" / "File" matches.
-    fn strip_mnemonic(title: &str) -> String {
-        let mut s = title.to_string();
-        // Remove Japanese-style parenthesized access keys like "(&F)" or "（&F）".
-        for (open, close) in [("(&", ")"), ("（&", "）")] {
-            while let Some(start) = s.find(open) {
-                let after = &s[start + open.len()..];
-                if let Some(end) = after.find(close) {
-                    if end <= 4 {
-                        s.replace_range(start..start + open.len() + end + close.len(), "");
-                        continue;
-                    }
-                }
-                break;
-            }
-        }
-        // Remove standalone '&' before an access key letter (keep "&&" as "&").
-        let mut out = String::with_capacity(s.len());
-        let mut chars = s.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '&' {
-                if chars.peek() == Some(&'&') {
-                    out.push(chars.next().unwrap());
-                }
-            } else {
-                out.push(c);
-            }
-        }
-        out
-    }
-
-    fn win_menu_matches(actual: &str, wanted: &str) -> bool {
-        menu_title_matches(actual, wanted) || menu_title_matches(&strip_mnemonic(actual), wanted)
     }
 
     fn find_matching(
@@ -537,7 +608,6 @@ mod imp {
             let state = unsafe { pat.CurrentExpandCollapseState() };
             if state == Ok(ExpandCollapseState_Collapsed) {
                 let _ = unsafe { pat.Expand() };
-                thread::sleep(Duration::from_millis(40));
             }
             return Ok(());
         }
@@ -545,7 +615,6 @@ mod imp {
             unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
         {
             let _ = unsafe { inv.Invoke() };
-            thread::sleep(Duration::from_millis(40));
             return Ok(());
         }
         if let Ok(leg) = unsafe {
@@ -554,7 +623,6 @@ mod imp {
             )
         } {
             let _ = unsafe { leg.DoDefaultAction() };
-            thread::sleep(Duration::from_millis(40));
             return Ok(());
         }
         Ok(())
@@ -586,106 +654,61 @@ mod imp {
         Err("メニューを押せませんでした (Invoke パターンに対応していません)".into())
     }
 
-    fn control_type_condition(
-        uia: &IUIAutomation,
-        control_type: i32,
-    ) -> Result<IUIAutomationCondition, String> {
-        unsafe {
-            uia.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))
-        }
-        .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))
-    }
-
-    /// Finds the MenuItems of the submenu opened by `item`:
-    /// 1. Look for a Menu control under `item` (Children) and take its Children MenuItems.
-    /// 2. Otherwise look for a popup Menu control under the desktop root (`GetRootElement` Children,
-    ///    where Win32 `#32768` popup menus live) and take its Children MenuItems.
-    /// Retries every 50 ms up to 500 ms for slow-opening menus.
-    fn submenu_items(
-        uia: &IUIAutomation,
-        item: &IUIAutomationElement,
-        menu_cond: &IUIAutomationCondition,
-        item_cond: &IUIAutomationCondition,
-    ) -> Vec<IUIAutomationElement> {
-        const RETRIES: usize = 10;
-        const INTERVAL: Duration = Duration::from_millis(50);
-
-        for attempt in 0..=RETRIES {
-            // 1. Menu controls directly under `item`.
-            let child_menus = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
-                .map(collect_elements)
-                .unwrap_or_default();
-            let from_item: Vec<IUIAutomationElement> = child_menus
-                .iter()
-                .flat_map(|m| {
-                    unsafe { m.FindAll(TreeScope_Children, item_cond) }
-                        .map(collect_elements)
-                        .unwrap_or_default()
-                })
-                .collect();
-            if !from_item.is_empty() {
-                return from_item;
-            }
-
-            // 2. Top-level popup Menu controls under the root element.
-            if let Ok(root) = unsafe { uia.GetRootElement() } {
-                let popup_menus = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
-                    .map(collect_elements)
-                    .unwrap_or_default();
-                let from_root: Vec<IUIAutomationElement> = popup_menus
-                    .iter()
-                    .flat_map(|m| {
-                        unsafe { m.FindAll(TreeScope_Children, item_cond) }
-                            .map(collect_elements)
-                            .unwrap_or_default()
-                    })
-                    .collect();
-                if !from_root.is_empty() {
-                    return from_root;
-                }
-            }
-
-            if attempt < RETRIES {
-                thread::sleep(INTERVAL);
-            }
-        }
-        vec![]
-    }
-
     /// Presses a menu item of the frontmost app by its titles, from the menu bar down.
     pub fn press_menu(path: &[String]) -> Result<(), String> {
         if path.is_empty() {
             return Err("メニューが指定されていません".into());
         }
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return Err("いちばん手前のアプリが見つかりません".into());
+        }
+
+        // 1. Standard Win32 HMENU path (works directly via WM_COMMAND without opening popups).
+        //    Only fall through to UI Automation when the top-level menu title is absent from HMENU.
+        let hmenu = unsafe { GetMenu(hwnd) };
+        let hmenu_had_bar = !hmenu.0.is_null() && unsafe { GetMenuItemCount(Some(hmenu)) } > 0;
+        if hmenu_had_bar {
+            match press_win32_hmenu(hwnd, hmenu, path) {
+                HmenuOutcome::Executed => return Ok(()),
+                HmenuOutcome::Err(e) => return Err(e),
+                HmenuOutcome::TopLevelNotFound => {}
+            }
+        }
+
+        // 2. UI Automation path (WinUI 3, Qt, WPF, custom menu bars).
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let uia: IUIAutomation =
             unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
                 .map_err(|e| format!("UI Automation を初期化できませんでした ({e})"))?;
-        let hwnd = unsafe { GetForegroundWindow() };
-        if hwnd.0.is_null() {
-            return Err("いちばん手前のアプリが見つかりません".into());
-        }
         let window = unsafe { uia.ElementFromHandle(hwnd) }
             .map_err(|_| "いちばん手前のアプリが見つかりません".to_string())?;
 
-        let bar_cond = control_type_condition(&uia, UIA_MenuBarControlTypeId.0)?;
-        let menu_cond = control_type_condition(&uia, UIA_MenuControlTypeId.0)?;
-        let item_cond = control_type_condition(&uia, UIA_MenuItemControlTypeId.0)?;
+        let bar_cond = menus::control_type_condition(&uia, UIA_MenuBarControlTypeId.0)?;
+        let menu_cond = menus::control_type_condition(&uia, UIA_MenuControlTypeId.0)?;
+        let item_cond = menus::control_type_condition(&uia, UIA_MenuItemControlTypeId.0)?;
 
         // Prefer the application menu bar (excluding the window's system menu bar if there are multiple).
         let bars = unsafe { window.FindAll(TreeScope_Subtree, &bar_cond) }
-            .map(collect_elements)
+            .map(menus::collect_elements)
             .unwrap_or_default();
         if bars.is_empty() {
+            if hmenu_had_bar {
+                return Err(format!("メニュー「{}」が見つかりません", path[0]));
+            }
             return Err("いちばん手前のアプリのメニューバーが見つかりません".into());
         }
         let mut items: Vec<IUIAutomationElement> = bars
             .iter()
+            .filter(|b| {
+                let name = element_name(b);
+                !name.eq_ignore_ascii_case("system") && name != "システム"
+            })
             .flat_map(|b| {
                 unsafe { b.FindAll(TreeScope_Children, &item_cond) }
-                    .map(collect_elements)
+                    .map(menus::collect_elements)
                     .unwrap_or_default()
             })
             .collect();
@@ -706,8 +729,16 @@ mod imp {
                 }
                 return invoke_menu_item(&item);
             }
+            let existing_menus = menus::snapshot_open_menus(&uia, &window, &menu_cond);
             expand_menu_item(&item)?;
-            items = submenu_items(&uia, &item, &menu_cond, &item_cond);
+            items = menus::find_submenu_items(
+                &uia,
+                &window,
+                &item,
+                &menu_cond,
+                &item_cond,
+                &existing_menus,
+            );
         }
         Err("メニューが指定されていません".into())
     }

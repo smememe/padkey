@@ -9,6 +9,8 @@ pub struct AppInfo {
     pub pid: i32,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
 
@@ -173,6 +175,7 @@ pub fn parse_lsappinfo_with_paths(
                 AppInfo {
                     pid,
                     name: e.name.trim().to_string(),
+                    label: None,
                     icon: None,
                 },
                 e.bundle_path,
@@ -878,6 +881,8 @@ mod imp {
     use std::time::Duration;
 
     use crate::config::MENU_DEPTH_MAX;
+    use std::ffi::c_void;
+    use std::iter::once;
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -895,13 +900,109 @@ mod imp {
         UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_SeparatorControlTypeId,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuState, GetMenuStringW,
-        GetSubMenu, GetWindowThreadProcessId, HMENU, IsWindowVisible, MF_BYPOSITION, MF_DISABLED,
-        MF_GRAYED, MF_SEPARATOR,
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetMenu,
+        GetMenuItemCount, GetMenuState, GetMenuStringW, GetSubMenu, GetWindow, GetWindowLongPtrW,
+        GetWindowTextLengthW, GetWindowThreadProcessId, HMENU, IsWindowVisible, MF_BYPOSITION,
+        MF_DISABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PWSTR};
 
-    fn app_name_for_pid(pid: u32) -> Option<String> {
+    #[link(name = "version")]
+    unsafe extern "system" {
+        fn GetFileVersionInfoSizeW(filename: *const u16, handle: *mut u32) -> u32;
+        fn GetFileVersionInfoW(
+            filename: *const u16,
+            handle: u32,
+            len: u32,
+            data: *mut c_void,
+        ) -> i32;
+        fn VerQueryValueW(
+            block: *const c_void,
+            sub_block: *const u16,
+            buffer: *mut *mut c_void,
+            len: *mut u32,
+        ) -> i32;
+    }
+
+    fn query_file_description(buf: &[u8], lang: u16, cp: u16) -> Option<String> {
+        let sub: Vec<u16> = format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription")
+            .encode_utf16()
+            .chain(once(0))
+            .collect();
+        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let mut len: u32 = 0;
+        let ok = unsafe {
+            VerQueryValueW(
+                buf.as_ptr() as *const c_void,
+                sub.as_ptr(),
+                &mut ptr,
+                &mut len,
+            )
+        };
+        if ok == 0 || ptr.is_null() || len == 0 {
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(ptr as *const u16, len as usize) };
+        let nul_pos = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+        let raw = String::from_utf16_lossy(&slice[..nul_pos]);
+        let trimmed = raw.trim();
+        let text = trimmed
+            .strip_suffix(".exe")
+            .or_else(|| trimmed.strip_suffix(".EXE"))
+            .unwrap_or(trimmed)
+            .trim()
+            .to_string();
+        if text.is_empty() { None } else { Some(text) }
+    }
+
+    fn file_description_from_path(path: &str) -> Option<String> {
+        let wide: Vec<u16> = path.encode_utf16().chain(once(0)).collect();
+        let mut dummy: u32 = 0;
+        let size = unsafe { GetFileVersionInfoSizeW(wide.as_ptr(), &mut dummy) };
+        if size == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        let ok =
+            unsafe { GetFileVersionInfoW(wide.as_ptr(), 0, size, buf.as_mut_ptr() as *mut c_void) };
+        if ok == 0 {
+            return None;
+        }
+
+        let trans_sub: Vec<u16> = "\\VarFileInfo\\Translation"
+            .encode_utf16()
+            .chain(once(0))
+            .collect();
+        let mut trans_ptr: *mut c_void = std::ptr::null_mut();
+        let mut trans_len: u32 = 0;
+        if unsafe {
+            VerQueryValueW(
+                buf.as_ptr() as *const c_void,
+                trans_sub.as_ptr(),
+                &mut trans_ptr,
+                &mut trans_len,
+            )
+        } != 0
+            && !trans_ptr.is_null()
+            && trans_len >= 4
+        {
+            let count = (trans_len as usize) / 4;
+            let pairs = unsafe { std::slice::from_raw_parts(trans_ptr as *const [u16; 2], count) };
+            for &[lang, cp] in pairs {
+                if let Some(desc) = query_file_description(&buf, lang, cp) {
+                    return Some(desc);
+                }
+            }
+        }
+        for (lang, cp) in [(0x0411u16, 0x04b0u16), (0x0409u16, 0x04b0u16)] {
+            if let Some(desc) = query_file_description(&buf, lang, cp) {
+                return Some(desc);
+            }
+        }
+        None
+    }
+
+    fn process_image_path(pid: u32) -> Option<String> {
         if pid == 0 {
             return None;
         }
@@ -918,8 +1019,42 @@ mod imp {
         };
         let _ = unsafe { CloseHandle(handle) };
         ok.ok()?;
-        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    fn app_name_for_pid(pid: u32) -> Option<String> {
+        let full = process_image_path(pid)?;
         app_name_from_path(&full)
+    }
+
+    fn is_taskbar_window(hwnd: HWND) -> bool {
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return false;
+        }
+        if let Ok(owner) = unsafe { GetWindow(hwnd, GW_OWNER) }
+            && !owner.0.is_null()
+        {
+            return false;
+        }
+        let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+            return false;
+        }
+        if unsafe { GetWindowTextLengthW(hwnd) } <= 0 {
+            return false;
+        }
+        let mut cls_buf = [0u16; 64];
+        let cls_len = unsafe { GetClassNameW(hwnd, &mut cls_buf) };
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+        }
+        true
     }
 
     pub fn query_frontmost_app() -> Option<String> {
@@ -964,7 +1099,7 @@ mod imp {
 
     pub fn running_apps() -> Result<Vec<AppInfo>, String> {
         unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-            if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            if !is_taskbar_window(hwnd) {
                 return BOOL(1);
             }
             let mut pid: u32 = 0;
@@ -989,16 +1124,20 @@ mod imp {
             if pid == own_pid {
                 continue;
             }
-            if let Some(name) = app_name_for_pid(pid) {
+            if let Some(full) = process_image_path(pid)
+                && let Some(name) = app_name_from_path(&full)
+            {
                 let lower = name.to_lowercase();
                 if lower == "padkey" || lower == "applicationframehost" || lower == "textinputhost"
                 {
                     continue;
                 }
                 if seen_names.insert(lower) {
+                    let label = file_description_from_path(&full);
                     out.push(AppInfo {
                         pid: pid as i32,
                         name,
+                        label,
                         icon: None,
                     });
                 }
@@ -1024,7 +1163,9 @@ mod imp {
         for i in 0..count {
             let pos = i as u32;
             let state = unsafe { GetMenuState(hmenu, pos, MF_BYPOSITION) };
-            if state == u32::MAX || (state & MF_SEPARATOR.0) != 0 {
+            // For MF_POPUP items, the high byte holds the submenu item count, which can overlap MF_SEPARATOR (0x0800).
+            let is_popup = (state & MF_POPUP.0) != 0;
+            if state == u32::MAX || (!is_popup && (state & MF_SEPARATOR.0) != 0) {
                 continue;
             }
             let mut buf = [0u16; 256];
@@ -1059,7 +1200,7 @@ mod imp {
 
     // ---- 2. UI Automation menu reader (for Qt / WPF / WinUI / custom menu bars) ----
 
-    fn collect_elements(arr: IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
+    pub(crate) fn collect_elements(arr: IUIAutomationElementArray) -> Vec<IUIAutomationElement> {
         let count = unsafe { arr.Length() }.unwrap_or(0);
         let mut out = Vec::with_capacity(count.max(0) as usize);
         for i in 0..count {
@@ -1070,7 +1211,7 @@ mod imp {
         out
     }
 
-    fn control_type_condition(
+    pub(crate) fn control_type_condition(
         uia: &IUIAutomation,
         control_type: i32,
     ) -> Result<IUIAutomationCondition, String> {
@@ -1080,18 +1221,157 @@ mod imp {
         .map_err(|e| format!("UI Automation の条件を作れませんでした ({e})"))
     }
 
-    fn uia_child_menu_items(
+    fn element_runtime_id(el: &IUIAutomationElement) -> Option<Vec<i32>> {
+        let sa = unsafe { el.GetRuntimeId() }.ok()?;
+        if sa.is_null() {
+            return None;
+        }
+        unsafe {
+            let lbound = windows::Win32::System::Ole::SafeArrayGetLBound(sa, 1).unwrap_or(0);
+            let ubound = windows::Win32::System::Ole::SafeArrayGetUBound(sa, 1).unwrap_or(-1);
+            let mut out = Vec::new();
+            for i in lbound..=ubound {
+                let mut val = 0i32;
+                if windows::Win32::System::Ole::SafeArrayGetElement(
+                    sa,
+                    &i,
+                    &mut val as *mut i32 as *mut c_void,
+                )
+                .is_ok()
+                {
+                    out.push(val);
+                }
+            }
+            let _ = windows::Win32::System::Ole::SafeArrayDestroy(sa);
+            Some(out)
+        }
+    }
+
+    pub(crate) fn snapshot_open_menus(
         uia: &IUIAutomation,
+        window: &IUIAutomationElement,
+        menu_cond: &IUIAutomationCondition,
+    ) -> HashSet<Vec<i32>> {
+        let mut ids = HashSet::new();
+        let win_menus = unsafe { window.FindAll(TreeScope_Subtree, menu_cond) }
+            .map(collect_elements)
+            .unwrap_or_default();
+        for m in &win_menus {
+            if let Some(id) = element_runtime_id(m) {
+                ids.insert(id);
+            }
+        }
+        if let Ok(root) = unsafe { uia.GetRootElement() } {
+            let popups = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
+                .map(collect_elements)
+                .unwrap_or_default();
+            for m in &popups {
+                if let Some(id) = element_runtime_id(m) {
+                    ids.insert(id);
+                }
+            }
+        }
+        ids
+    }
+
+    /// Finds the MenuItems of an expanded submenu in priority order:
+    /// 1. `Menu` controls directly under `item` (`TreeScope_Children`)
+    /// 2. Newly opened `Menu` controls inside `window` (`TreeScope_Subtree`, e.g. WinUI 3 `Popup` -> `MenuFlyout`)
+    /// 3. Newly opened top-level popup `Menu` controls under the desktop root (`#32768`)
+    ///
+    /// Retries every 25 ms up to 16 times (~400 ms) until items appear.
+    pub(crate) fn find_submenu_items(
+        uia: &IUIAutomation,
+        window: &IUIAutomationElement,
         item: &IUIAutomationElement,
         menu_cond: &IUIAutomationCondition,
         item_cond: &IUIAutomationCondition,
+        ignore_menus: &HashSet<Vec<i32>>,
     ) -> Vec<IUIAutomationElement> {
+        const RETRIES: usize = 16;
+        const INTERVAL: Duration = Duration::from_millis(25);
+
+        let is_ignored = |m: &IUIAutomationElement| -> bool {
+            if ignore_menus.is_empty() {
+                return false;
+            }
+            element_runtime_id(m)
+                .map(|id| ignore_menus.contains(&id))
+                .unwrap_or(false)
+        };
+
+        for attempt in 0..=RETRIES {
+            // 1. Menu controls directly under `item`.
+            let child_menus = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
+                .map(collect_elements)
+                .unwrap_or_default();
+            let from_item: Vec<IUIAutomationElement> = child_menus
+                .iter()
+                .flat_map(|m| {
+                    unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                        .map(collect_elements)
+                        .unwrap_or_default()
+                })
+                .collect();
+            if !from_item.is_empty() {
+                return from_item;
+            }
+
+            // 2. Menu controls inside the window subtree (WinUI 3 MenuFlyout inside Popup).
+            let win_menus = unsafe { window.FindAll(TreeScope_Subtree, menu_cond) }
+                .map(collect_elements)
+                .unwrap_or_default();
+            for m in win_menus.iter().rev() {
+                if is_ignored(m) {
+                    continue;
+                }
+                let items = unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default();
+                if !items.is_empty() {
+                    return items;
+                }
+            }
+
+            // 3. Top-level popup Menu controls under the desktop root (#32768).
+            if let Ok(root) = unsafe { uia.GetRootElement() } {
+                let popup_menus = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
+                    .map(collect_elements)
+                    .unwrap_or_default();
+                for m in popup_menus.iter().rev() {
+                    if is_ignored(m) {
+                        continue;
+                    }
+                    let items = unsafe { m.FindAll(TreeScope_Children, item_cond) }
+                        .map(collect_elements)
+                        .unwrap_or_default();
+                    if !items.is_empty() {
+                        return items;
+                    }
+                }
+            }
+
+            if attempt < RETRIES {
+                thread::sleep(INTERVAL);
+            }
+        }
+        vec![]
+    }
+
+    fn read_uia_children(
+        uia: &IUIAutomation,
+        window: &IUIAutomationElement,
+        item: &IUIAutomationElement,
+        menu_cond: &IUIAutomationCondition,
+        item_cond: &IUIAutomationCondition,
+        next_depth: usize,
+    ) -> Vec<MenuNode> {
         // First check if `item` already exposes child MenuItems or a child Menu without expanding.
         let direct_items = unsafe { item.FindAll(TreeScope_Children, item_cond) }
             .map(collect_elements)
             .unwrap_or_default();
         if !direct_items.is_empty() {
-            return direct_items;
+            return read_uia_items(uia, window, direct_items, menu_cond, item_cond, next_depth);
         }
         let child_menus = unsafe { item.FindAll(TreeScope_Children, menu_cond) }
             .map(collect_elements)
@@ -1105,10 +1385,17 @@ mod imp {
             })
             .collect();
         if !from_child_menu.is_empty() {
-            return from_child_menu;
+            return read_uia_items(
+                uia,
+                window,
+                from_child_menu,
+                menu_cond,
+                item_cond,
+                next_depth,
+            );
         }
 
-        // If the item supports ExpandCollapsePattern, briefly expand it to populate its submenu, then collapse.
+        // Only expand items that are actually collapsed (skip LeafNode and already-expanded items).
         let Ok(pat) = (unsafe {
             item.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
                 UIA_ExpandCollapsePatternId,
@@ -1116,50 +1403,30 @@ mod imp {
         }) else {
             return vec![];
         };
-        let was_collapsed =
-            unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Collapsed);
-        if was_collapsed {
-            if unsafe { pat.Expand() }.is_err() {
-                return vec![];
-            }
-            thread::sleep(Duration::from_millis(25));
+        if unsafe { pat.CurrentExpandCollapseState() } != Ok(ExpandCollapseState_Collapsed) {
+            return vec![];
+        }
+        let existing_menus = snapshot_open_menus(uia, window, menu_cond);
+        if unsafe { pat.Expand() }.is_err() {
+            return vec![];
         }
 
-        let mut found: Vec<IUIAutomationElement> =
-            unsafe { item.FindAll(TreeScope_Children, menu_cond) }
-                .map(collect_elements)
-                .unwrap_or_default()
-                .iter()
-                .flat_map(|m| {
-                    unsafe { m.FindAll(TreeScope_Children, item_cond) }
-                        .map(collect_elements)
-                        .unwrap_or_default()
-                })
-                .collect();
+        let sub = find_submenu_items(uia, window, item, menu_cond, item_cond, &existing_menus);
+        let nodes = if sub.is_empty() {
+            vec![]
+        } else {
+            read_uia_items(uia, window, sub, menu_cond, item_cond, next_depth)
+        };
 
-        if found.is_empty() {
-            if let Ok(root) = unsafe { uia.GetRootElement() } {
-                let popups = unsafe { root.FindAll(TreeScope_Children, menu_cond) }
-                    .map(collect_elements)
-                    .unwrap_or_default();
-                if let Some(last_popup) = popups.last() {
-                    found = unsafe { last_popup.FindAll(TreeScope_Children, item_cond) }
-                        .map(collect_elements)
-                        .unwrap_or_default();
-                }
-            }
-        }
-
-        if was_collapsed
-            && unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded)
-        {
+        if unsafe { pat.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Expanded) {
             let _ = unsafe { pat.Collapse() };
         }
-        found
+        nodes
     }
 
     fn read_uia_items(
         uia: &IUIAutomation,
+        window: &IUIAutomationElement,
         items: Vec<IUIAutomationElement>,
         menu_cond: &IUIAutomationCondition,
         item_cond: &IUIAutomationCondition,
@@ -1188,12 +1455,7 @@ mod imp {
                 .map(|b| b.as_bool())
                 .unwrap_or(true);
             let children = if depth < MENU_DEPTH_MAX {
-                let sub = uia_child_menu_items(uia, &el, menu_cond, item_cond);
-                if sub.is_empty() {
-                    vec![]
-                } else {
-                    read_uia_items(uia, sub, menu_cond, item_cond, depth + 1)
-                }
+                read_uia_children(uia, window, &el, menu_cond, item_cond, depth + 1)
             } else {
                 vec![]
             };
@@ -1233,7 +1495,9 @@ mod imp {
                     .unwrap_or_default()
             })
             .collect();
-        Ok(read_uia_items(uia, top_items, &menu_cond, &item_cond, 1))
+        Ok(read_uia_items(
+            uia, &window, top_items, &menu_cond, &item_cond, 1,
+        ))
     }
 
     pub fn app_menus(pid: i32) -> Result<Vec<MenuNode>, String> {
@@ -1306,8 +1570,14 @@ mod imp {
 
 pub use imp::{app_icon, app_menus, running_apps};
 
-/// Returns the display name of the current frontmost application, cached for 150 ms so rapid
-/// knob turns or chorded presses do not query the OS on every detent.
+#[cfg(target_os = "windows")]
+pub(crate) use imp::{
+    collect_elements, control_type_condition, find_submenu_items, snapshot_open_menus,
+};
+
+/// Returns the matching key (macOS display name / Windows executable stem) of the current
+/// frontmost application, cached for 150 ms so rapid knob turns or chorded presses do not query
+/// the OS on every detent.
 pub fn frontmost_app() -> Option<String> {
     type FrontmostCache = std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>;
     static CACHE: std::sync::OnceLock<FrontmostCache> = std::sync::OnceLock::new();
@@ -1360,12 +1630,14 @@ mod tests {
                 AppInfo {
                     pid: 1234,
                     name: "メモ".into(),
-                    icon: None
+                    label: None,
+                    icon: None,
                 },
                 AppInfo {
                     pid: 660,
                     name: "Finder".into(),
-                    icon: None
+                    label: None,
+                    icon: None,
                 },
             ]
         );
@@ -1454,6 +1726,44 @@ mod tests {
             "新規レイヤー..."
         );
         assert_eq!(clean_win_menu_title("&Save && Exit"), "Save & Exit");
+    }
+
+    #[test]
+    fn windows_profile_matching_uses_executable_stem_not_file_description() {
+        use crate::config::{Config, Profile};
+        use std::collections::BTreeMap;
+
+        // Even when FileDescription carries a yearly product version ("Adobe Photoshop 2026"),
+        // the profile matching key stays the executable stem ("Photoshop").
+        let stem_2026 =
+            app_name_from_path(r"C:\Program Files\Adobe\Adobe Photoshop 2026\Photoshop.exe")
+                .unwrap();
+        let stem_2027 =
+            app_name_from_path(r"C:\Program Files\Adobe\Adobe Photoshop 2027\Photoshop.exe")
+                .unwrap();
+        assert_eq!(stem_2026, "Photoshop");
+        assert_eq!(stem_2027, "Photoshop");
+
+        let info = AppInfo {
+            pid: 42,
+            name: stem_2026.clone(),
+            label: Some("Adobe Photoshop 2026".into()),
+            icon: None,
+        };
+        let json = serde_json::to_value(&info).unwrap();
+        assert_eq!(json["name"], "Photoshop");
+        assert_eq!(json["label"], "Adobe Photoshop 2026");
+
+        let mut cfg = Config::default();
+        cfg.profiles.push(Profile {
+            id: "app:photoshop".into(),
+            name: "Adobe Photoshop 2026".into(),
+            app: Some(info.name.clone()),
+            bindings: BTreeMap::new(),
+        });
+        // Matching against the stem returned by frontmost_app() succeeds across versions.
+        let matched = cfg.profile_for_app(&stem_2027).unwrap();
+        assert_eq!(matched.id, "app:photoshop");
     }
 
     #[cfg(target_os = "macos")]
