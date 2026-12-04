@@ -584,7 +584,7 @@ function textEditor(action, commit, ctx, inSequence) {
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
 
   const insertWrap = el('div', 'text-insert-wrap');
-  const toggleBtn = el('button', 'btn-tonal small-btn text-insert-btn', '日時を挿入 ▾');
+  const toggleBtn = el('button', 'btn-tonal small-btn text-insert-btn', '+ 現在の日時を入力 ▾');
   toggleBtn.type = 'button';
   toggleBtn.setAttribute('aria-expanded', 'false');
 
@@ -659,7 +659,7 @@ function textEditor(action, commit, ctx, inSequence) {
     area,
     insertWrap,
     preview,
-    el('p', 'hint-small', '指定の文字列を入力します。「日時を挿入」から実行時の日付や時刻も入れられます。'),
+    el('p', 'hint-small', '指定の文字列を入力します。「+ 現在の日時を入力」から実行時の日付や時刻も入れられます。'),
   ];
 }
 
