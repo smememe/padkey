@@ -1,7 +1,7 @@
 // Editors for one action: hotkey, menu item, mouse click, text, or a sequence of those with
 // waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
 
-import { MODIFIERS, modifierChipLabel, shortcutText, recordShortcut } from './keys.js';
+import { MODIFIERS, modifierChipLabel, shortcutText, recordShortcut, isImeKey } from './keys.js';
 import {
   TEXT_TOKEN_PRESETS,
   TEXT_TOKEN_PARTS,
@@ -679,7 +679,7 @@ function openEditor(action, commit, ctx, inSequence) {
   input.value = action.target;
   input.setAttribute('aria-label', '開くアプリかファイルの場所');
   input.addEventListener('change', () => commit({ ...action, target: input.value.trim() }));
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
   const out = [row, input, el('p', 'hint-small', '指定したアプリケーション・ファイル・フォルダを開きます。')];
   return out;
 }

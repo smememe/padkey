@@ -133,3 +133,8 @@ export function recordShortcut(signal) {
     signal?.addEventListener('abort', () => done(null));
   });
 }
+
+/** True while an IME (e.g. Japanese input) is composing: Enter/Escape then belong to the IME. */
+export function isImeKey(e) {
+  return Boolean(e && (e.isComposing || e.keyCode === 229));
+}

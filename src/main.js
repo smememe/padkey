@@ -2,7 +2,7 @@ import {
   DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
-import { isMacosPlatform, setIsMacos, shortcutText } from './js/keys.js';
+import { isMacosPlatform, setIsMacos, shortcutText, isImeKey } from './js/keys.js';
 import { actionBody, actionText, blankAction, typeChips } from './js/actions-ui.js';
 
 const tauri = window.__TAURI__;
@@ -1016,7 +1016,7 @@ function repeatField(value, onSave) {
     input.value = String(n);
     onSave(n === 1 ? undefined : n);
   });
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
   return row;
 }
 
@@ -1028,7 +1028,7 @@ function titleField(value, onSave) {
   const input = name.querySelector('input');
   input.value = value ?? '';
   input.addEventListener('change', () => onSave(input.value.trim() || undefined));
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
   return name;
 }
 
@@ -1522,7 +1522,7 @@ async function main() {
   };
   $('#rename-cancel')?.addEventListener('click', () => showRenameModal(null));
   $('#rename-ok')?.addEventListener('click', submitRename);
-  $('#rename-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') submitRename(); });
+  $('#rename-input')?.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) submitRename(); });
   $('#rename-modal')?.addEventListener('click', e => { if (e.target.id === 'rename-modal') showRenameModal(null); });
 
   openDeviceMenuFor = (anchor, inst) => {
@@ -1723,7 +1723,7 @@ async function main() {
   });
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !state.recording) {
+    if (e.key === 'Escape' && !state.recording && !isImeKey(e)) {
       closeMenu();
       const rModal = $('#rename-modal');
       if (rModal && !rModal.hidden) { showRenameModal(null); return; }

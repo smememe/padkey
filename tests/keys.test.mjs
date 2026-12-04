@@ -38,3 +38,10 @@ test('Windows shortcut text and modifier labels', () => {
     ['⌃ control', '⌥ option', '⇧ shift', '⌘ command'],
   );
 });
+
+test('isImeKey: Enter/Escape during IME composition belong to the IME', async () => {
+  const { isImeKey } = await import('../src/js/keys.js');
+  assert.equal(isImeKey({ key: 'Enter', isComposing: true }), true);
+  assert.equal(isImeKey({ key: 'Enter', keyCode: 229 }), true);
+  assert.equal(isImeKey({ key: 'Enter', isComposing: false, keyCode: 13 }), false);
+});
