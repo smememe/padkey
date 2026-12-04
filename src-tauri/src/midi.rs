@@ -104,28 +104,49 @@ impl MidiState {
 /// logged and retried on the next scan.
 /// Receives every decoded message with the port it came from.
 pub type Handler = Arc<dyn Fn(&PortInfo, &MidiMessage) + Send + Sync>;
+/// Called when one or more previously open MIDI ports disappear (unplugged / powered off).
+pub type DisconnectHandler = Arc<dyn Fn() + Send + Sync>;
 
-pub fn start(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
+pub fn start(
+    app: AppHandle,
+    state: Arc<MidiState>,
+    handler: Handler,
+    on_disconnect: DisconnectHandler,
+) {
     thread::Builder::new()
         .name("padkey-midi-scan".into())
-        .spawn(move || scan_loop(app, state, handler))
+        .spawn(move || scan_loop(app, state, handler, on_disconnect))
         .expect("failed to start the MIDI scan thread");
 }
 
-fn scan_loop(app: AppHandle, state: Arc<MidiState>, handler: Handler) {
-    let mut connections: HashMap<String, MidiInputConnection<()>> = HashMap::new();
+fn scan_loop(
+    app: AppHandle,
+    state: Arc<MidiState>,
+    handler: Handler,
+    on_disconnect: DisconnectHandler,
+) {
+    // Keyed by `(id, name)` because Windows WinMM can report the same USB device interface path
+    // (`id`) for multiple ports on the same device (e.g. SMC-PAD Pocket's 3 MIDI ports).
+    let mut connections: HashMap<(String, String), MidiInputConnection<()>> = HashMap::new();
     loop {
         match list_ports() {
             Ok(found) => {
-                // Close connections whose port has gone.
-                connections.retain(|id, _| found.iter().any(|(p, _)| &p.id == id));
+                // Close connections whose port has gone; release held keys / pending long presses if any disconnected.
+                let before = connections.len();
+                connections.retain(|(id, name), _| {
+                    found.iter().any(|(p, _)| &p.id == id && &p.name == name)
+                });
+                if connections.len() < before {
+                    on_disconnect();
+                }
                 for (info, port) in &found {
-                    if connections.contains_key(&info.id) {
+                    let key = (info.id.clone(), info.name.clone());
+                    if connections.contains_key(&key) {
                         continue;
                     }
                     match connect(&app, info.clone(), port, handler.clone()) {
                         Ok(conn) => {
-                            connections.insert(info.id.clone(), conn);
+                            connections.insert(key, conn);
                         }
                         Err(e) => {
                             eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name)

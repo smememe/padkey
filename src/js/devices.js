@@ -8,10 +8,20 @@ export const DEFAULT_INSTANCES = Object.freeze([
   { id: 'smc-1', layout: 'smc-pad-pocket', name: 'SMC-PAD Pocket 1', shift: 0, channel: null },
 ]);
 
+function matchesPortExact(lowerName, exact) {
+  const target = exact.toLowerCase();
+  if (lowerName === target) return true;
+  if (lowerName.endsWith(target)) {
+    const prefix = lowerName.slice(0, lowerName.length - target.length);
+    return /^\d+- $/.test(prefix);
+  }
+  return false;
+}
+
 export function portMatches(layout, portName) {
   const name = portName.toLowerCase();
   return name.includes(layout.match.port.toLowerCase())
-    || (layout.match.portExact ?? []).some(p => p.toLowerCase() === name);
+    || (layout.match.portExact ?? []).some(p => matchesPortExact(name, p));
 }
 
 /** Notes of a control after the instance's shift: [{note, dir}] (dir is 'cw'/'ccw' for knobs). */

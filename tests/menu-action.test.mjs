@@ -252,4 +252,64 @@ describe('menu action profile restrictions', () => {
     await new Promise(r => setTimeout(r, 0));
     assert.equal(calledPid, 42);
   });
+
+  test('aborting shortcut recording does not save or clobber a newer recording', async () => {
+    const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+    const prevWindow = globalThis.window;
+    const winListeners = new Map();
+    globalThis.window = {
+      addEventListener(type, fn) {
+        if (!winListeners.has(type)) winListeners.set(type, new Set());
+        winListeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+    try {
+      let activeRecording = null;
+      let onChangeCalls = 0;
+      let onDraftCalls = 0;
+      const body = actionBody({ type: 'key', key: 'KeyZ', mods: ['cmd'], hold: false }, {
+        isCommonProfile: false,
+        isMacos: true,
+        onChange: () => { onChangeCalls += 1; },
+        onDraft: () => { onDraftCalls += 1; },
+        toast: () => {},
+        backend: { tryAction: async () => {} },
+        recording: {
+          get: () => activeRecording,
+          set: c => { activeRecording = c; },
+        },
+      });
+      const recBtn = walk(body, e => hasClass(e, 'shortcut'))[0];
+      assert.ok(recBtn);
+      // FakeEl needs classList.add / remove for keyEditor recording toggle.
+      recBtn.classList.add = cls => recBtn.classList.toggle(cls, true);
+      recBtn.classList.remove = cls => recBtn.classList.toggle(cls, false);
+
+      // Start recording.
+      const clickHandler = recBtn.listeners.get('click');
+      const run1 = clickHandler();
+      assert.ok(activeRecording, 'recording controller should be registered');
+      assert.equal(winListeners.get('keydown')?.size, 1);
+
+      // Simulate profile/tab/device change stopping recording and starting another before microtask settles.
+      const firstCtrl = activeRecording;
+      const newerCtrl = new AbortController();
+      firstCtrl.abort();
+      activeRecording = newerCtrl;
+      await run1;
+
+      assert.equal(onChangeCalls, 0, 'aborting recording must not call onChange/save');
+      assert.equal(onDraftCalls, 0, 'aborting recording must not call onDraft');
+      assert.equal(activeRecording, newerCtrl, 'aborted recording finally must not clear a newer recording');
+      assert.equal(winListeners.get('keydown')?.size ?? 0, 0, 'window keydown listener must be removed on abort');
+      assert.equal(winListeners.get('keyup')?.size ?? 0, 0, 'window keyup listener must be removed on abort');
+      assert.ok(!hasClass(recBtn, 'recording'), 'recording class must be removed on abort');
+    } finally {
+      if (hadWindow) globalThis.window = prevWindow;
+      else delete globalThis.window;
+    }
+  });
 });

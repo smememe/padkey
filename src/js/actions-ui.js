@@ -183,6 +183,10 @@ function keyEditor(action, commit, ctx, inSequence) {
   const has = !!action.key;
   const rec = el('button', 'shortcut' + (has ? '' : ' empty'), has ? shortcutText(action) : 'クリックしてキーを押す');
   rec.title = 'クリックしてから、割り当てたいキーを押します（修飾キーだけでも可）';
+  const resetRecLabel = () => {
+    rec.classList.remove('recording');
+    rec.textContent = has ? shortcutText(action) : 'クリックしてキーを押す';
+  };
   rec.addEventListener('click', async () => {
     if (ctx.recording.get()) { ctx.recording.get().abort(); return; }
     const ctrl = new AbortController();
@@ -191,13 +195,16 @@ function keyEditor(action, commit, ctx, inSequence) {
     rec.textContent = 'キーを押してください…';
     try {
       const got = await recordShortcut(ctrl.signal);
-      if (got) commit({ ...action, key: got.key, mods: got.mods });
-      else commit(action);
+      if (ctrl.signal.aborted || !got) {
+        resetRecLabel();
+        return;
+      }
+      commit({ ...action, key: got.key, mods: got.mods });
     } catch (e) {
-      ctx.toast(e.message);
-      commit(action);
+      resetRecLabel();
+      if (!ctrl.signal.aborted) ctx.toast(e.message);
     } finally {
-      ctx.recording.set(null);
+      if (ctx.recording.get() === ctrl) ctx.recording.set(null);
     }
   });
   row.append(rec);

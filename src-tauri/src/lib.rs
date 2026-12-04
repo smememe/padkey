@@ -1707,6 +1707,7 @@ pub fn run() {
 
             let midi_state = Arc::new(midi::MidiState::default());
             app.manage(midi_state.clone());
+            let shared_on_disconnect = shared.clone();
             let handler: midi::Handler = Arc::new(move |port, message| match message {
                 midi::MidiMessage::NoteOn { channel, note, .. } => {
                     shared.on_note(&port.name, *channel, *note, true)
@@ -1716,7 +1717,10 @@ pub fn run() {
                 }
                 _ => {}
             });
-            midi::start(app.handle().clone(), midi_state, handler);
+            let on_disconnect: midi::DisconnectHandler = Arc::new(move || {
+                shared_on_disconnect.release_all_keys();
+            });
+            midi::start(app.handle().clone(), midi_state, handler, on_disconnect);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1752,15 +1756,22 @@ pub fn run() {
         RunEvent::Reopen { .. } => {
             show_main_window(app_handle);
         }
-        RunEvent::ExitRequested { api, code, .. } => {
+        RunEvent::ExitRequested {
+            #[cfg(target_os = "windows")]
+            api,
+            code,
+            ..
+        } => {
+            #[cfg(target_os = "windows")]
             if code.is_none() {
-                #[cfg(target_os = "windows")]
                 diag_log("exit_requested_prevented code=none");
                 api.prevent_exit();
                 return;
             }
             #[cfg(target_os = "windows")]
             diag_log(&format!("exit_requested code={code:?}"));
+            #[cfg(not(target_os = "windows"))]
+            let _ = code;
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
             }

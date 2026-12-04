@@ -368,14 +368,20 @@ mod imp {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
         KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC,
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-        MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+        MAPVK_VSC_TO_VK_EX, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
+        MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuState,
-        GetMenuStringW, GetSubMenu, HMENU, MF_BYPOSITION, MF_DISABLED, MF_GRAYED, MF_POPUP,
-        MF_SEPARATOR, PostMessageW, SetCursorPos, WM_COMMAND,
+        GetMenuStringW, GetSubMenu, GetWindowThreadProcessId, HMENU, MF_BYPOSITION, MF_DISABLED,
+        MF_GRAYED, MF_POPUP, MF_SEPARATOR, PostMessageW, SetCursorPos, WM_COMMAND,
     };
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetKeyboardLayout(id_thread: u32) -> *mut std::ffi::c_void;
+        fn MapVirtualKeyExW(code: u32, map_type: u32, dwhkl: *mut std::ffi::c_void) -> u32;
+    }
 
     fn send_inputs(inputs: &[INPUT]) -> Result<(), String> {
         if inputs.is_empty() {
@@ -403,14 +409,42 @@ mod imp {
         }
     }
 
+    fn foreground_keyboard_layout() -> Option<*mut std::ffi::c_void> {
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let tid = unsafe { GetWindowThreadProcessId(hwnd, None) };
+        if tid == 0 {
+            return None;
+        }
+        let hkl = unsafe { GetKeyboardLayout(tid) };
+        if hkl.is_null() { None } else { Some(hkl) }
+    }
+
     /// `also_held`: on Windows, SendInput relies on the OS's global key state rather than per-event
     /// modifier flags. Modifiers held by a hold action are already pressed down at hold start and
     /// released at hold end, so `also_held` is intentionally unused here.
     pub fn post(events: &[KeyEvent], _also_held: &[Modifier]) -> Result<(), String> {
+        let fg_hkl = foreground_keyboard_layout();
         let mut inputs = Vec::with_capacity(events.len());
         for e in events {
             let win_key = keymap::win_from_mac_code(e.code)?;
-            let scan = unsafe { MapVirtualKeyW(win_key.vk as u32, MAPVK_VK_TO_VSC) } as u16;
+            let (vk, scan) = keymap::resolve_win_key(
+                win_key,
+                |sc| unsafe {
+                    fg_hkl
+                        .map(|hkl| MapVirtualKeyExW(sc, MAPVK_VSC_TO_VK_EX.0, hkl))
+                        .filter(|&v| v != 0)
+                        .unwrap_or_else(|| MapVirtualKeyW(sc, MAPVK_VSC_TO_VK_EX))
+                },
+                |v| unsafe {
+                    fg_hkl
+                        .map(|hkl| MapVirtualKeyExW(v, MAPVK_VK_TO_VSC.0, hkl))
+                        .filter(|&sc| sc != 0)
+                        .unwrap_or_else(|| MapVirtualKeyW(v, MAPVK_VK_TO_VSC))
+                },
+            );
             let mut flags = KEYBD_EVENT_FLAGS(0);
             if win_key.extended {
                 flags |= KEYEVENTF_EXTENDEDKEY;
@@ -418,7 +452,7 @@ mod imp {
             if !e.down {
                 flags |= KEYEVENTF_KEYUP;
             }
-            inputs.push(key_input(win_key.vk, scan, flags));
+            inputs.push(key_input(vk, scan, flags));
         }
         send_inputs(&inputs)
     }

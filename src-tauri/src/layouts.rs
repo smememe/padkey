@@ -37,6 +37,20 @@ pub struct Layout {
     pub controls: Vec<Control>,
 }
 
+/// Matches an exact port name, also allowing Windows' numeric duplicate prefix (e.g. `"2- SMC-PAD Pocket"`).
+fn matches_port_exact(lower_name: &str, exact: &str) -> bool {
+    let target = exact.to_lowercase();
+    if lower_name == target {
+        return true;
+    }
+    if let Some(prefix) = lower_name.strip_suffix(&target)
+        && let Some(digits) = prefix.strip_suffix("- ")
+    {
+        return !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    }
+    false
+}
+
 impl Layout {
     pub fn port_matches(&self, port_name: &str) -> bool {
         let name = port_name.to_lowercase();
@@ -45,7 +59,7 @@ impl Layout {
                 .matcher
                 .port_exact
                 .iter()
-                .any(|p| p.to_lowercase() == name)
+                .any(|p| matches_port_exact(&name, p))
     }
 }
 
@@ -166,9 +180,13 @@ mod tests {
         assert_eq!(idx.find(port, 10, 36).unwrap().binding_key(), "smc-1/pad.1");
         assert_eq!(idx.find(port, 10, 55).unwrap().binding_key(), "smc-2/pad.4");
         assert_eq!(idx.find("SINCO SMC-PAD Pocket-Private", 10, 36), None);
-        // Windows port names: only the plain one carries the pads.
+        // Windows port names: only the plain one (or `"2- "` numbered duplicate) carries the pads.
         assert_eq!(
             idx.find("SMC-PAD Pocket", 10, 36).unwrap().binding_key(),
+            "smc-1/pad.1"
+        );
+        assert_eq!(
+            idx.find("2- SMC-PAD Pocket", 10, 36).unwrap().binding_key(),
             "smc-1/pad.1"
         );
         assert_eq!(idx.find("MIDIIN2 (SMC-PAD Pocket)", 10, 36), None);
