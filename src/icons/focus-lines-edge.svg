@@ -1,0 +1,4 @@
+<!-- PadKey's own icon (not from Lucide), drawn to match the Lucide grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M22.50 12.00L18.00 12.00M22.50 16.35L19.39 15.06M22.50 22.50L16.24 16.24M16.35 22.50L15.06 19.39M12.00 22.50L12.00 18.00M7.65 22.50L8.94 19.39M1.50 22.50L7.76 16.24M1.50 16.35L4.61 15.06M1.50 12.00L6.00 12.00M1.50 7.65L4.61 8.94M1.50 1.50L7.76 7.76M7.65 1.50L8.94 4.61M12.00 1.50L12.00 6.00M16.35 1.50L15.06 4.61M22.50 1.50L16.24 7.76M22.50 7.65L19.39 8.94" />
+</svg>
