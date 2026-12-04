@@ -431,6 +431,29 @@ function renderStage() {
   markSelected();
 }
 
+/**
+ * Windows (WebView2) keeps browser shortcuts: print, find, reload, zoom, back. They make no sense in
+ * an app with a fixed window, so they are swallowed here. The shortcut recorder listens in the capture
+ * phase and stops the event first, so recording Ctrl+P etc. still works; editing keys (copy, paste…)
+ * are not touched.
+ */
+function blockBrowserKeys() {
+  const CTRL_KEYS = new Set(['KeyP', 'KeyF', 'KeyG', 'KeyR', 'KeyU', 'KeyJ', 'KeyH', 'Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0']);
+  const PLAIN_KEYS = new Set(['F3', 'F5', 'F7', 'BrowserBack', 'BrowserForward', 'BrowserRefresh']);
+  window.addEventListener('keydown', e => {
+    if (isMacosPlatform()) return;
+    const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+    const block = (ctrl && CTRL_KEYS.has(e.code))
+      || PLAIN_KEYS.has(e.code)
+      || (e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight'));
+    if (block) e.preventDefault();
+  });
+  // Ctrl + mouse wheel would zoom the whole window.
+  window.addEventListener('wheel', e => {
+    if (!isMacosPlatform() && e.ctrlKey) e.preventDefault();
+  }, { passive: false });
+}
+
 /** While registering a unit: the model's figure with the control to press (Pad 1) blinking. */
 function renderLearningBoard(board, layout) {
   $('#offline').hidden = true;
@@ -1734,6 +1757,7 @@ async function main() {
     if (settingsBtn) settingsBtn.title = isMacos ? '設定 (⌘,)' : '設定 (Ctrl+,)';
   };
   applyPlatformLabels(isMacosPlatform());
+  blockBrowserKeys();
   try {
     const initialSettings = await backend.getAppSettings?.();
     if (initialSettings && typeof initialSettings.isMacos === 'boolean') {
