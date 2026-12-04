@@ -91,6 +91,8 @@ test('SMC-PAD port names on macOS and Windows', () => {
   assert.equal(portMatches(smc, 'SINCO SMC-PAD Pocket-Master'), true);
   assert.equal(portMatches(smc, 'SINCO SMC-PAD Pocket-Private'), false);
   assert.equal(portMatches(smc, 'SMC-PAD Pocket'), true);
+  assert.equal(portMatches(smc, '2- SMC-PAD Pocket'), true);
+  assert.equal(portMatches(smc, '10- SMC-PAD Pocket'), true);
   assert.equal(portMatches(smc, 'MIDIIN2 (SMC-PAD Pocket)'), false);
   assert.equal(portMatches(smc, 'MIDIIN3 (SMC-PAD Pocket)'), false);
   assert.equal(portMatches(layouts.fm1, 'FM-1 Midi'), true);

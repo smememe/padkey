@@ -373,15 +373,27 @@ mod tests {
     }
 
     #[test]
-    fn release_all_lets_go_of_held_keys() {
-        let b = Binding {
+    fn release_all_lets_go_of_held_keys_and_cancels_pending_long_press() {
+        let hold_b = Binding {
             press: Some(key("Space", &[Modifier::Cmd], true)),
             ..Default::default()
         };
+        let long_b = Binding {
+            press: Some(key("KeyA", &[], false)),
+            long_press: Some(key("KeyB", &[], false)),
+            ..Default::default()
+        };
         let mut e = Engine::default();
-        e.press("k", Some(&b), false, Instant::now(), 300);
+        let t0 = Instant::now();
+        e.press("hold", Some(&hold_b), false, t0, 300);
+        e.press("long", Some(&long_b), false, t0, 300);
+        assert!(e.next_deadline().is_some());
+
         let up = e.release_all();
         assert_eq!(up.iter().filter(|k| !k.down).count(), 2);
         assert!(e.held_modifiers().is_empty());
+        assert_eq!(e.next_deadline(), None);
+        // After disconnect/release_all, advancing past the long-press threshold must not fire it.
+        assert!(e.tick(t0 + Duration::from_secs(1)).is_empty());
     }
 }

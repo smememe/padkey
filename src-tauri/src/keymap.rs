@@ -155,6 +155,11 @@ const MAC_CODES: &[(&str, u16)] = &[
 pub struct WinKey {
     pub vk: u16,
     pub extended: bool,
+    /// Physical PS/2 Set 1 scan code for layout-dependent keys (symbols / JIS keys).
+    /// When set, Windows resolves the virtual-key code via `MapVirtualKeyExW(MAPVK_VSC_TO_VK_EX)`
+    /// against the foreground window's keyboard layout so physical `KeyboardEvent.code` matches
+    /// on both US and JIS keyboards.
+    pub scan: Option<u16>,
 }
 
 impl WinKey {
@@ -162,10 +167,41 @@ impl WinKey {
         WinKey {
             vk,
             extended: false,
+            scan: None,
         }
     }
     pub const fn ext(vk: u16) -> Self {
-        WinKey { vk, extended: true }
+        WinKey {
+            vk,
+            extended: true,
+            scan: None,
+        }
+    }
+    pub const fn with_scan(vk: u16, scan: u16) -> Self {
+        WinKey {
+            vk,
+            extended: false,
+            scan: Some(scan),
+        }
+    }
+}
+
+/// Resolves `(vk, scan)` for Windows `SendInput` using layout-aware mapping functions.
+/// For keys with a physical `scan` code, translates the scan code to the active layout's virtual
+/// key (falling back to `key.vk` if translation returns 0) and keeps the physical `scan` code.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn resolve_win_key(
+    key: WinKey,
+    map_vsc_to_vk: impl Fn(u32) -> u32,
+    map_vk_to_vsc: impl Fn(u32) -> u32,
+) -> (u16, u16) {
+    if let Some(sc) = key.scan {
+        let mapped = map_vsc_to_vk(sc as u32) as u16;
+        let vk = if mapped != 0 { mapped } else { key.vk };
+        (vk, sc)
+    } else {
+        let sc = map_vk_to_vsc(key.vk as u32) as u16;
+        (key.vk, sc)
     }
 }
 
@@ -248,22 +284,22 @@ const WIN_CODES: &[(&str, WinKey)] = &[
     ("End", WinKey::ext(0x23)),
     ("PageUp", WinKey::ext(0x21)),
     ("PageDown", WinKey::ext(0x22)),
-    // Symbols (US positions) and JIS keys
-    ("Minus", WinKey::std(0xBD)),        // VK_OEM_MINUS
-    ("Equal", WinKey::std(0xBB)),        // VK_OEM_PLUS
-    ("BracketLeft", WinKey::std(0xDB)),  // VK_OEM_4
-    ("BracketRight", WinKey::std(0xDD)), // VK_OEM_6
-    ("Backslash", WinKey::std(0xDC)),    // VK_OEM_5
-    ("Semicolon", WinKey::std(0xBA)),    // VK_OEM_1
-    ("Quote", WinKey::std(0xDE)),        // VK_OEM_7
-    ("Backquote", WinKey::std(0xC0)),    // VK_OEM_3
-    ("Comma", WinKey::std(0xBC)),        // VK_OEM_COMMA
-    ("Period", WinKey::std(0xBE)),       // VK_OEM_PERIOD
-    ("Slash", WinKey::std(0xBF)),        // VK_OEM_2
-    ("IntlYen", WinKey::std(0xDC)),      // VK_OEM_5
-    ("IntlRo", WinKey::std(0xE2)),       // VK_OEM_102
-    ("Lang1", WinKey::std(0x16)),        // VK_IME_ON
-    ("Lang2", WinKey::std(0x1A)),        // VK_IME_OFF
+    // Symbols (physical PS/2 Set 1 scan codes so US and JIS layouts both send the pressed key)
+    ("Minus", WinKey::with_scan(0xBD, 0x0C)), // VK_OEM_MINUS
+    ("Equal", WinKey::with_scan(0xBB, 0x0D)), // VK_OEM_PLUS (US) / VK_OEM_7 ^ (JIS)
+    ("BracketLeft", WinKey::with_scan(0xDB, 0x1A)), // VK_OEM_4 [ (US) / VK_OEM_3 @ (JIS)
+    ("BracketRight", WinKey::with_scan(0xDD, 0x1B)), // VK_OEM_6 ] (US) / VK_OEM_4 [ (JIS)
+    ("Backslash", WinKey::with_scan(0xDC, 0x2B)), // VK_OEM_5 \ (US) / VK_OEM_6 ] (JIS)
+    ("Semicolon", WinKey::with_scan(0xBA, 0x27)), // VK_OEM_1 ; (US) / VK_OEM_PLUS ; (JIS)
+    ("Quote", WinKey::with_scan(0xDE, 0x28)), // VK_OEM_7 ' (US) / VK_OEM_1 : (JIS)
+    ("Backquote", WinKey::with_scan(0xC0, 0x29)), // VK_OEM_3 ` (US) / VK_OEM_AUTO (JIS)
+    ("Comma", WinKey::with_scan(0xBC, 0x33)), // VK_OEM_COMMA
+    ("Period", WinKey::with_scan(0xBE, 0x34)), // VK_OEM_PERIOD
+    ("Slash", WinKey::with_scan(0xBF, 0x35)), // VK_OEM_2
+    ("IntlYen", WinKey::with_scan(0xDC, 0x7D)), // VK_OEM_5 ¥ (JIS)
+    ("IntlRo", WinKey::with_scan(0xE2, 0x73)), // VK_OEM_102 \ _ (JIS)
+    ("Lang1", WinKey::std(0x16)),             // VK_IME_ON
+    ("Lang2", WinKey::std(0x1A)),             // VK_IME_OFF
     // Numeric keypad (NumpadEnter is VK_RETURN with KEYEVENTF_EXTENDEDKEY; NumpadEqual is unsupported)
     ("Numpad0", WinKey::std(0x60)),
     ("Numpad1", WinKey::std(0x61)),
@@ -375,5 +411,91 @@ mod tests {
             Err("この OS では送れないキーです: NumpadEqual".into())
         );
         assert_eq!(modifier_of("AltLeft"), Some(Modifier::Alt));
+    }
+
+    #[test]
+    fn resolve_win_key_preserves_us_and_maps_jis_physical_symbols() {
+        // US 104-key scan code -> VK table (MAPVK_VSC_TO_VK_EX).
+        let us_map = |sc: u32| -> u32 {
+            match sc {
+                0x0C => 0xBD, // Minus -> VK_OEM_MINUS
+                0x0D => 0xBB, // Equal -> VK_OEM_PLUS
+                0x1A => 0xDB, // BracketLeft -> VK_OEM_4
+                0x1B => 0xDD, // BracketRight -> VK_OEM_6
+                0x2B => 0xDC, // Backslash -> VK_OEM_5
+                0x27 => 0xBA, // Semicolon -> VK_OEM_1
+                0x28 => 0xDE, // Quote -> VK_OEM_7
+                0x29 => 0xC0, // Backquote -> VK_OEM_3
+                0x33 => 0xBC, // Comma -> VK_OEM_COMMA
+                0x34 => 0xBE, // Period -> VK_OEM_PERIOD
+                0x35 => 0xBF, // Slash -> VK_OEM_2
+                _ => 0,
+            }
+        };
+        // On a US layout, every symbol key resolves to the exact same VK as before.
+        for &(name, expected_vk) in &[
+            ("Minus", 0xBD),
+            ("Equal", 0xBB),
+            ("BracketLeft", 0xDB),
+            ("BracketRight", 0xDD),
+            ("Backslash", 0xDC),
+            ("Semicolon", 0xBA),
+            ("Quote", 0xDE),
+            ("Backquote", 0xC0),
+            ("Comma", 0xBC),
+            ("Period", 0xBE),
+            ("Slash", 0xBF),
+            ("IntlYen", 0xDC),
+            ("IntlRo", 0xE2),
+        ] {
+            let wk = win_code(name).unwrap();
+            let (vk, sc) = resolve_win_key(wk, us_map, |_| 0);
+            assert_eq!(vk, expected_vk, "US layout mismatch for {name}");
+            assert_eq!(Some(sc), wk.scan);
+        }
+
+        // Japanese 106/109 (JIS) scan code -> VK table (MAPVK_VSC_TO_VK_EX).
+        let jis_map = |sc: u32| -> u32 {
+            match sc {
+                0x0C => 0xBD, // - -> VK_OEM_MINUS
+                0x0D => 0xDE, // ^ -> VK_OEM_7
+                0x1A => 0xC0, // @ -> VK_OEM_3
+                0x1B => 0xDB, // [ -> VK_OEM_4
+                0x2B => 0xDD, // ] -> VK_OEM_6
+                0x27 => 0xBB, // ; -> VK_OEM_PLUS
+                0x28 => 0xBA, // : -> VK_OEM_1
+                0x29 => 0xF3, // Hankaku/Zenkaku -> VK_OEM_AUTO
+                0x7D => 0xDC, // ¥ -> VK_OEM_5
+                0x73 => 0xE2, // \ _ -> VK_OEM_102
+                _ => 0,
+            }
+        };
+        assert_eq!(
+            resolve_win_key(win_code("BracketRight").unwrap(), jis_map, |_| 0),
+            (0xDB, 0x1B)
+        );
+        assert_eq!(
+            resolve_win_key(win_code("Backslash").unwrap(), jis_map, |_| 0),
+            (0xDD, 0x2B)
+        );
+        assert_eq!(
+            resolve_win_key(win_code("IntlYen").unwrap(), jis_map, |_| 0),
+            (0xDC, 0x7D)
+        );
+        assert_eq!(
+            resolve_win_key(win_code("Equal").unwrap(), jis_map, |_| 0),
+            (0xDE, 0x0D)
+        );
+
+        // When MapVirtualKeyExW returns 0, falls back to the stored VK while keeping the scan code.
+        assert_eq!(
+            resolve_win_key(win_code("BracketRight").unwrap(), |_| 0, |_| 0),
+            (0xDD, 0x1B)
+        );
+        // Non-scan keys still use map_vk_to_vsc.
+        assert_eq!(
+            resolve_win_key(win_code("KeyA").unwrap(), |_| 0, |_| 0x1E),
+            (0x41, 0x1E)
+        );
     }
 }

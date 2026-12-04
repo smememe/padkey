@@ -239,6 +239,7 @@ function displayText(key) {
 
 /** A Material 3 style menu under `anchor`. items: {label, icon, action, checked, disabled} or {divider}. */
 function openMenu(anchor, items) {
+  stopRecording();
   const menu = $('#menu');
   if (!menu.hidden && menu.dataset.anchor === anchor.id) { closeMenu(); return; }
   menu.replaceChildren(...items.map(it => {
@@ -385,6 +386,7 @@ function renderTabs() {
     b.innerHTML = '<span class="dot"></span><span class="label"></span>';
     b.querySelector('.label').textContent = inst.name;
     b.addEventListener('click', () => {
+      stopRecording();
       state.shownId = inst.id;
       state.userPicked = true;
       state.selectedControl = null;
@@ -890,6 +892,7 @@ function markSelected() {
 }
 
 function renderInspector() {
+  stopRecording();
   const box = $('#inspector');
   box.replaceChildren();
   if (!state.trusted) box.append(permissionCard());
@@ -948,6 +951,8 @@ function knobSwapButton(cwKey, ccwKey) {
 
 /** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
 function slotEditor(key, n, isKnob) {
+  const profileId = state.profile;
+  const saveHere = binding => save(key, binding, profileId);
   const own = ownBindingOf(key);
   const inherited = isInherited(key);
   const b = own ?? (inherited ? commonBindingOf(key) : null) ?? {};
@@ -968,13 +973,13 @@ function slotEditor(key, n, isKnob) {
   }
 
   if (isKnob) {
-    card.append(titleField(b.label, v => save(key, { ...b, label: v })));
+    card.append(titleField(b.label, v => saveHere({ ...b, label: v })));
   } else {
     // Title with an icon button beside it; the icon shows above the title on the control.
     const row = document.createElement('div');
     row.className = 'title-row';
-    row.append(titleField(b.label, v => save(key, { ...b, label: v })));
-    const { button, picker } = iconPicker(b.icon, v => save(key, { ...b, icon: v }));
+    row.append(titleField(b.label, v => saveHere({ ...b, label: v })));
+    const { button, picker } = iconPicker(b.icon, v => saveHere({ ...b, icon: v }));
     row.append(button);
     card.append(row, picker);
   }
@@ -986,11 +991,11 @@ function slotEditor(key, n, isKnob) {
     allowHold: !isKnob && !b.longPress,
     holdNote: b.longPress ? '長押しを設定しているので、押し続ける設定は使えません' : null,
     inherited,
-    onChange: a => save(key, { ...b, press: a ?? undefined }),
+    onChange: a => saveHere({ ...b, press: a ?? undefined }),
   }));
 
   if (isKnob) {
-    card.append(repeatField(b.repeat, v => save(key, { ...b, repeat: v })));
+    card.append(repeatField(b.repeat, v => saveHere({ ...b, repeat: v })));
     const hint = document.createElement('div');
     hint.className = 'repeat-hint';
     hint.textContent = '回数は目安です。アプリによって一部取りこぼすことがあります。';
@@ -1012,11 +1017,11 @@ function slotEditor(key, n, isKnob) {
     const longDisabled = !!b.press?.hold;
     const longRow = document.createElement('div');
     longRow.className = 'title-row' + (longDisabled ? ' is-disabled' : '');
-    const longTitle = titleField(b.longLabel, v => save(key, { ...b, longLabel: v }));
+    const longTitle = titleField(b.longLabel, v => saveHere({ ...b, longLabel: v }));
     const longTitleInput = longTitle.querySelector('input');
     if (longTitleInput) longTitleInput.disabled = longDisabled;
     longRow.append(longTitle);
-    const { button: longIconBtn, picker: longIconPicker } = iconPicker(b.longIcon, v => save(key, { ...b, longIcon: v }));
+    const { button: longIconBtn, picker: longIconPicker } = iconPicker(b.longIcon, v => saveHere({ ...b, longIcon: v }));
     longIconBtn.disabled = longDisabled;
     longRow.append(longIconBtn);
     fold.append(longRow, longIconPicker);
@@ -1027,7 +1032,7 @@ function slotEditor(key, n, isKnob) {
       allowHold: false,
       disabled: longDisabled ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       inherited,
-      onChange: a => save(key, { ...b, longPress: a ?? undefined }),
+      onChange: a => saveHere({ ...b, longPress: a ?? undefined }),
     });
     fold.append(editor);
     card.append(fold);
@@ -1176,11 +1181,11 @@ function stopRecording() {
   state.recording = null;
 }
 
-async function save(key, binding) {
+async function save(key, binding, targetProfile = state.profile) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
   const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.longIcon && !clean.press && !clean.longPress;
   try {
-    state.config = await backend.setBinding(key, empty ? null : clean, state.profile);
+    state.config = await backend.setBinding(key, empty ? null : clean, targetProfile);
     renderStage();
     renderList();
     renderInspector();
@@ -1594,6 +1599,7 @@ async function main() {
   // Device "..." menu (rename / delete currently shown device)
   let renamingDeviceId = null;
   const showRenameModal = (inst) => {
+    if (inst) stopRecording();
     const modal = $('#rename-modal');
     const input = $('#rename-input');
     if (!modal || !input) return;
@@ -1637,6 +1643,7 @@ async function main() {
         label: `「${inst.name}」を削除`,
         disabled: !canDelete,
         action: async () => {
+          stopRecording();
           const nextList = instances().filter(i => i.id !== inst.id);
           try {
             state.config = await backend.setDevices(nextList);
@@ -1660,7 +1667,8 @@ async function main() {
       { label: hasSmc ? 'SMC-PAD Pocket をもう 1 台登録' : 'SMC-PAD Pocket を登録', action: () => { state.learning = 'smc-pad-pocket'; renderStage(); renderBanner(); } },
     ]);
   });
-  $('#profile-btn').addEventListener('click', e => openProfileMenu(e.currentTarget));
+  $('#profile-btn').addEventListener('click', e => { stopRecording(); openProfileMenu(e.currentTarget); });
+  window.addEventListener('blur', stopRecording);
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   const setLogboxVisible = visible => {
     const lb = $('#logbox');
@@ -1710,6 +1718,7 @@ async function main() {
   };
 
   const showSettingsModal = show => {
+    if (show) stopRecording();
     const modal = $('#settings-modal');
     if (!modal) return;
     if (show) {
