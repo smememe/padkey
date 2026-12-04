@@ -277,4 +277,26 @@ describe('render.js icon and label layout', () => {
       assertClose(num(texts[0], 'y'), c.y + c.h / 2, 1e-6, `${c.id} text centred vertically`);
     }
   });
+
+  test('long-press control shows both icon and tap title in the upper half', () => {
+    const controls = [
+      { id: 'pad.1', kind: 'pad', label: 'Pad 1', x: 20, y: 20, w: 97, h: 97 },
+      { id: 'btn.1', kind: 'button', label: 'B1', x: 140, y: 20, w: 49, h: 49 },
+      { id: 'key.1', kind: 'key', label: 'C4', x: 210, y: 20, w: 47, h: 104 },
+    ];
+    const svg = renderLayout(makeLayout(controls), () => ({ tap: 'ペン', long: '鉛筆', icon: 'pen' }));
+
+    for (const c of controls) {
+      const g = findControl(svg, c.id);
+      const ic = findIcon(g);
+      const [name, long] = findAssignTexts(g);
+      assert.ok(ic, `${c.id} should render an icon`);
+      assert.equal(name.textContent, 'ペン');
+      assert.equal(long.textContent, '鉛筆');
+      const half = num(name, 'font-size') * 0.6;
+      assert.ok(num(ic, 'y') >= c.y, `${c.id} icon inside the top edge`);
+      assert.ok(num(ic, 'y') + num(ic, 'height') <= num(name, 'y') - half, `${c.id} icon above title`);
+      assert.ok(num(name, 'y') + half <= c.y + c.h / 2, `${c.id} title stays in the upper half`);
+    }
+  });
 });

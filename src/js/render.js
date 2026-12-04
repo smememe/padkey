@@ -141,9 +141,15 @@ export function renderLayout(layout, assigned) {
         const tapSize = big ? 16 : 11;
         const longSize = big ? 14 : 10;
 
-        const tapIcon = iconNode(icon, cx, tapY, Math.min(c.h * 0.23, big ? 17 : 11));
+        const iconSize = Math.min(c.h * 0.23, big ? 17 : 11);
+        // With both an icon and a title, stack them as one block centred in the upper half.
+        const nameSize = big ? 13 : 9;
+        const gap = 1;
+        const blockTop = c.y + (c.h / 2 - (iconSize + gap + nameSize * 1.2)) / 2;
+        const tapIcon = iconNode(icon, cx, tap ? blockTop + iconSize / 2 : tapY, iconSize);
         if (tapIcon) {
           g.append(tapIcon);
+          if (tap) g.append(fitted(cx, blockTop + iconSize + gap + nameSize * 0.6, tap, maxW, nameSize, 'assign', 7));
         } else if (tap) {
           g.append(fitted(cx, tapY, tap, maxW, tapSize, 'assign', 8));
         }
