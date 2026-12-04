@@ -29,8 +29,8 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use midir::os::unix::VirtualOutput;
     use midir::MidiOutput;
+    use midir::os::unix::VirtualOutput;
     use std::thread::sleep;
     use std::time::Duration;
 
@@ -56,7 +56,10 @@ mod imp {
     pub fn parse_step(s: &str) -> Result<Step, String> {
         let parts: Vec<&str> = s.split(':').collect();
         match parts.as_slice() {
-            ["press", n, ms] => Ok(Step::Press { note: num(n, "note")?, ms: num(ms, "ms")? }),
+            ["press", n, ms] => Ok(Step::Press {
+                note: num(n, "note")?,
+                ms: num(ms, "ms")?,
+            }),
             ["on", n] => Ok(Step::On(num(n, "note")?)),
             ["off", n] => Ok(Step::Off(num(n, "note")?)),
             ["pause", ms] => Ok(Step::Pause(num(ms, "ms")?)),
@@ -73,7 +76,9 @@ mod imp {
         while let Some(a) = it.next() {
             match a.as_str() {
                 "--port" => port = it.next(),
-                "--channel" => channel = num(&it.next().ok_or("--channel needs a value")?, "channel")?,
+                "--channel" => {
+                    channel = num(&it.next().ok_or("--channel needs a value")?, "channel")?
+                }
                 "--wait" => wait_ms = num(&it.next().ok_or("--wait needs a value")?, "wait")?,
                 _ => steps.push(parse_step(&a)?),
             }
@@ -81,12 +86,18 @@ mod imp {
         if !(1..=16).contains(&channel) {
             return Err(format!("channel must be 1-16: {channel}"));
         }
-        Ok(Args { port: port.ok_or("--port is required")?, channel, wait_ms, steps })
+        Ok(Args {
+            port: port.ok_or("--port is required")?,
+            channel,
+            wait_ms,
+            steps,
+        })
     }
 
     pub fn run(raw: Vec<String>) -> Result<(), String> {
         if raw.first().map(String::as_str) == Some("--list") {
-            let input = midir::MidiInput::new("PadKey fake_midi list").map_err(|e| e.to_string())?;
+            let input =
+                midir::MidiInput::new("PadKey fake_midi list").map_err(|e| e.to_string())?;
             for p in input.ports() {
                 println!("{}", input.port_name(&p).unwrap_or_default());
             }
@@ -99,7 +110,11 @@ mod imp {
         let mut send = |on: bool, note: u8| -> Result<(), String> {
             let status = if on { 0x90 | ch } else { 0x80 | ch };
             let vel = if on { 100 } else { 0 };
-            println!("{} note {note} ch {}", if on { "on " } else { "off" }, args.channel);
+            println!(
+                "{} note {note} ch {}",
+                if on { "on " } else { "off" },
+                args.channel
+            );
             conn.send(&[status, note, vel]).map_err(|e| e.to_string())
         };
         sleep(Duration::from_millis(args.wait_ms));
@@ -126,11 +141,22 @@ mod imp {
 
         #[test]
         fn parses_steps_and_args() {
-            assert_eq!(parse_step("press:60:120").unwrap(), Step::Press { note: 60, ms: 120 });
+            assert_eq!(
+                parse_step("press:60:120").unwrap(),
+                Step::Press { note: 60, ms: 120 }
+            );
             assert_eq!(parse_step("pause:5").unwrap(), Step::Pause(5));
             assert!(parse_step("press:x:1").is_err());
-            let a = parse_args(["--port", "FM-1 test", "--channel", "10", "on:36"].map(String::from).to_vec()).unwrap();
-            assert_eq!((a.port.as_str(), a.channel, a.steps.len()), ("FM-1 test", 10, 1));
+            let a = parse_args(
+                ["--port", "FM-1 test", "--channel", "10", "on:36"]
+                    .map(String::from)
+                    .to_vec(),
+            )
+            .unwrap();
+            assert_eq!(
+                (a.port.as_str(), a.channel, a.steps.len()),
+                ("FM-1 test", 10, 1)
+            );
             assert!(parse_args(vec!["on:1".into()]).is_err());
         }
     }
