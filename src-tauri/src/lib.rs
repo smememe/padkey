@@ -110,7 +110,7 @@ const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
 const SUPPORT_URL: &str = "";
 const HELP_URL: &str = "https://github.com/smememe/padkey#readme";
 const ISSUES_URL: &str = "https://github.com/smememe/padkey/issues/new/choose";
-const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nMIT License";
+const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nPolyForm Shield 1.0.0";
 const MENU_HELP: &str = "help_usage";
 const MENU_REPORT_BUG: &str = "help_report_bug";
 
@@ -200,18 +200,25 @@ fn fetch_latest_release() -> Result<UpdateInfo, String> {
     } else {
         "curl"
     };
-    let output = std::process::Command::new(curl)
-        .args([
-            "-sS",
-            "-L",
-            "--max-time",
-            "8",
-            "-w",
-            "\n%{http_code}",
-            "-H",
-            &format!("User-Agent: PadKey/{current}"),
-            LATEST_MANIFEST_URL,
-        ])
+    let mut cmd = std::process::Command::new(curl);
+    cmd.args([
+        "-sS",
+        "-L",
+        "--max-time",
+        "8",
+        "-w",
+        "\n%{http_code}",
+        "-H",
+        &format!("User-Agent: PadKey/{current}"),
+        LATEST_MANIFEST_URL,
+    ]);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("アップデートを確認できませんでした: {e}"))?;
     if !output.status.success() {
