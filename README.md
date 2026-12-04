@@ -115,7 +115,7 @@ PadKey は操作を間をあけずにクリックを続けて送るので、受�
 個人制作のアプリのため、返信や修正はお約束できません。ご了承ください。
 
 ## ライセンス
-無料で、PolyForm Shield 1.0.0 ライセンスで公開しています。制作などの PC 操作に、個人・商用を問わず利用できます。PadKey を改造・流用して、似たアプリとして配ったり売ったりすることはできません。配布は GitHub Releases と BOOTH でのみ行っています。改造版には、PadKey の名前とアイコンを使わないでください。
+無料で、PolyForm Shield 1.0.0 ライセンスで公開しています。制作などの PC 操作に、個人・商用を問わず利用できます。PadKey を改造・流用して、似たアプリとして配ったり販売することはできません。それ以外の改造版を配る場合も、PadKey の名前とアイコンは使わないでください。配布は GitHub Releases と BOOTH でのみ行っています。
 
 - PadKey: [PolyForm Shield License 1.0.0](LICENSE) © 2026 Smeagol Kobayashi
 - 使っている部品のライセンス: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
