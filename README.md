@@ -9,9 +9,13 @@ CLIP STUDIO PAINT や Photoshop で MIDI 機器を左手デバイスとして使
 - すべてのアプリ上で同じアクションをする共通プロファイルと、アプリごとに別のアクションを行う個別プロファイルを設定できます。\
   プロファイルは自動で切り替わります。
 
+<img src="docs/images/01_main.png" alt="FM-1 の割り当て画面" width="700">
+
 ## 対応機器
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)
 - M-VAVE SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
+
+<img src="docs/images/05_smc.png" alt="SMC-PAD Pocket の割り当て画面" width="700">
 
 PadKey は個人が趣味で作っているもので、M-VAVE および SINCO INTELLIGENT TECHNOLOGY CO., LTD. とは関係がありません。製品名は各権利者の商標または製品名です。
 
@@ -46,12 +50,14 @@ FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github
 4. GitHub Releases ではインストール不要のポータブル版 (`PadKey_..._x64-portable.zip`) も配布しています。初めてウィンドウを閉じたときの常駐通知はインストーラー版でのみ表示されます。
 
 ## 使用方法
-1. MIDI 機器を USB で PC に接続します。\
-   PadKey には FM-1 が初期から登録されています。\
-   SMC-PAD Pocket は「+」を押し登録します。\
-   初回登録時に Pad 1 ボタンを押す操作が求められるので、画面上で指定された位置のボタンを押してください。
+1. MIDI 機器を USB で PC に接続します。
+   - PadKey には FM-1 が初期から登録されています。
+   - SMC-PAD Pocket を使用する場合は「+」を押し登録します。
+     - 初回登録時に Pad 1 ボタンを押す操作が求められるので、画面上で指定された位置のボタンを押してください。
 2. 登録したいボタンもしくはノブをクリックして選択します。
 3. 右のカラムでアクションを選び、内容を設定します。
+
+<img src="docs/images/02_edit.png" alt="ボタンを選んでアクションを設定している画面" width="700">
 
 アクションの種類は次のとおりです。
 
@@ -75,6 +81,8 @@ FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github
 ### 割り当て一覧について
 左の展開ボタンを押すと、現在の割り当て内容をリスト表示で確認することができます。
 
+<img src="docs/images/03_list.png" alt="割り当て一覧を開いた画面" width="700">
+
 ### アクションの表示名について
 割り当て内容 (ツール名など) を入力します。\
 ボタン部分にはマークとしてアイコンを設定することができます。
@@ -85,6 +93,8 @@ FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github
 年・月・日・曜日などを自由に組み合わせられるので、ファイル名やレイヤー名、作業記録などに便利です。
 
 例: `原稿_{yyyy}{MM}{dd}.psd` → `原稿_20261204.psd`
+
+<img src="docs/images/04_date.png" alt="「+日時入力」のメニュー" width="300">
 
 ### アクション：マウスについて
 画面上の位置 (座標) を記録してクリックします。\
