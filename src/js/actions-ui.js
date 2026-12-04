@@ -2,7 +2,12 @@
 // waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
 
 import { MODIFIERS, modifierChipLabel, shortcutText, recordShortcut } from './keys.js';
-import { TEXT_TOKEN_CHIPS, expandTextTemplate, hasDateTimeToken } from './text-template.js';
+import {
+  TEXT_TOKEN_PRESETS,
+  TEXT_TOKEN_PARTS,
+  expandTextTemplate,
+  hasDateTimeToken,
+} from './text-template.js';
 
 export const ACTION_TYPES = [
   { id: 'key', name: 'ショートカット' },
@@ -578,31 +583,83 @@ function textEditor(action, commit, ctx, inSequence) {
   area.addEventListener('input', updatePreview);
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
 
-  const tokenBar = el('div', 'chips text-tokens');
-  for (const item of TEXT_TOKEN_CHIPS) {
-    const btn = el('button', 'chip-filter text-token-chip', item.label);
-    btn.type = 'button';
-    btn.title = item.title;
-    btn.addEventListener('click', () => {
-      const start = area.selectionStart ?? area.value.length;
-      const end = area.selectionEnd ?? area.value.length;
-      const next = area.value.slice(0, start) + item.token + area.value.slice(end);
-      area.value = next;
-      updatePreview();
-      commit({ ...action, text: next });
-    });
-    tokenBar.append(btn);
+  const insertWrap = el('div', 'text-insert-wrap');
+  const toggleBtn = el('button', 'btn-tonal small-btn text-insert-btn', '日時を挿入 ▾');
+  toggleBtn.type = 'button';
+  toggleBtn.setAttribute('aria-expanded', 'false');
+
+  const menu = el('div', 'text-token-menu');
+  menu.hidden = true;
+
+  const insertToken = token => {
+    const start = area.selectionStart ?? area.value.length;
+    const end = area.selectionEnd ?? area.value.length;
+    const next = area.value.slice(0, start) + token + area.value.slice(end);
+    area.value = next;
+    menu.hidden = true;
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    updatePreview();
+    commit({ ...action, text: next });
+  };
+
+  const exampleSpans = [];
+  for (const item of TEXT_TOKEN_PRESETS) {
+    const opt = el('button', 'text-token-option');
+    opt.type = 'button';
+    opt.title = item.token;
+    const label = el('span', 'text-token-label', item.label);
+    const example = el('span', 'text-token-example', '');
+    exampleSpans.push([example, item.token]);
+    opt.append(label, example);
+    opt.addEventListener('click', () => insertToken(item.token));
+    menu.append(opt);
   }
+
+  const partsRow = el('div', 'text-token-parts');
+  for (const part of TEXT_TOKEN_PARTS) {
+    const btn = el('button', 'text-token-part', part.label);
+    btn.type = 'button';
+    btn.title = part.token;
+    btn.addEventListener('click', () => insertToken(part.token));
+    partsRow.append(btn);
+  }
+  menu.append(partsRow);
+
+  const closeMenu = () => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    toggleBtn.setAttribute('aria-expanded', 'false');
+  };
+
+  toggleBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const opening = menu.hidden;
+    if (opening) {
+      const now = new Date();
+      for (const [span, token] of exampleSpans) {
+        span.textContent = expandTextTemplate(token, now);
+      }
+      menu.hidden = false;
+      toggleBtn.setAttribute('aria-expanded', 'true');
+      const onDocClick = ev => {
+        if (!menu.isConnected || !insertWrap.contains(ev.target)) {
+          closeMenu();
+          document.removeEventListener('click', onDocClick);
+        }
+      };
+      document.addEventListener('click', onDocClick);
+    } else {
+      closeMenu();
+    }
+  });
+
+  insertWrap.append(toggleBtn, menu);
 
   return [
     area,
-    tokenBar,
+    insertWrap,
     preview,
-    el(
-      'p',
-      'hint-small',
-      '指定の文字列を入力します。{datetime}・{date}・{time}・{yyyy}・{MM}・{dd}・{HH}・{mm}・{ss} は実行時の日時に置き換わります。',
-    ),
+    el('p', 'hint-small', '指定の文字列を入力します。「日時を挿入」から実行時の日付や時刻も入れられます。'),
   ];
 }
 

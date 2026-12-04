@@ -389,6 +389,65 @@ body.list-open .appbar-lead { width: 16px; }
 .menu-leaf:hover { background: rgba(208, 188, 255, .14); color: var(--md-primary); }
 .menu-leaf.current { background: var(--md-secondary-container); color: var(--md-on-secondary-container); font-weight: 500; }
 .menu-leaf.is-disabled, .menu-branch.is-disabled > .menu-branch-title { opacity: .5; }
-.text-tokens { margin-top: 6px; }
-.text-token-chip { font-size: 11px; padding: 3px 9px; }
-.text-preview { margin: 6px 0 0; font-size: 12px; color: var(--on-surface-var); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+.text-insert-wrap { position: relative; margin-top: 6px; }
+.text-token-menu {
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 10px;
+  background: var(--md-surface-container-low);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.text-token-menu[hidden] { display: none; }
+.text-token-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--md-on-surface);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.text-token-option:hover { background: var(--md-surface-container-highest); }
+.text-token-example {
+  color: var(--md-on-surface-variant);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+.text-token-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--md-outline-variant);
+}
+.text-token-part {
+  padding: 3px 7px;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: 6px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-size: 11px;
+  cursor: pointer;
+}
+.text-token-part:hover { background: var(--md-surface-container-highest); }
+.text-preview {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--md-surface-container-lowest);
+  border: 1px solid var(--md-outline-variant);
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}

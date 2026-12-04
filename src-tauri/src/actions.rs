@@ -80,6 +80,8 @@ pub struct LocalDateTime {
     pub year: i32,
     pub month: u32,
     pub day: u32,
+    /// 0 = Sunday .. 6 = Saturday.
+    pub weekday: u32,
     pub hour: u32,
     pub minute: u32,
     pub second: u32,
@@ -115,6 +117,7 @@ pub fn local_now() -> LocalDateTime {
                 year: tm.tm_year + 1900,
                 month: (tm.tm_mon + 1).max(1) as u32,
                 day: tm.tm_mday.max(1) as u32,
+                weekday: tm.tm_wday.clamp(0, 6) as u32,
                 hour: tm.tm_hour.max(0) as u32,
                 minute: tm.tm_min.max(0) as u32,
                 second: tm.tm_sec.max(0) as u32,
@@ -125,6 +128,7 @@ pub fn local_now() -> LocalDateTime {
         year: 1970,
         month: 1,
         day: 1,
+        weekday: 4,
         hour: 0,
         minute: 0,
         second: 0,
@@ -165,15 +169,17 @@ pub fn local_now() -> LocalDateTime {
         year: st.year as i32,
         month: st.month as u32,
         day: st.day as u32,
+        weekday: (st.day_of_week as u32).min(6),
         hour: st.hour as u32,
         minute: st.minute as u32,
         second: st.second as u32,
     }
 }
 
-/// Expands `{datetime}`, `{date}`, `{time}`, `{yyyy}`, `{MM}`, `{dd}`, `{HH}`, `{mm}`, `{ss}`
-/// in a single pass. Unknown `{...}` sequences are kept as-is.
+/// Expands `{datetime}`, `{date}`, `{time}`, `{yyyy}`, `{yy}`, `{MM}`, `{dd}`, `{weekday}`,
+/// `{HH}`, `{mm}`, `{ss}` in a single pass. Unknown `{...}` sequences are kept as-is.
 pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
+    const WEEKDAYS_JA: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
     if !template.contains('{') {
         return template.to_string();
     }
@@ -202,8 +208,10 @@ pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
             "date" => Some(format!("{:04}-{:02}-{:02}", now.year, now.month, now.day)),
             "time" => Some(format!("{:02}-{:02}-{:02}", now.hour, now.minute, now.second)),
             "yyyy" => Some(format!("{:04}", now.year)),
+            "yy" => Some(format!("{:02}", now.year.rem_euclid(100))),
             "MM" => Some(format!("{:02}", now.month)),
             "dd" => Some(format!("{:02}", now.day)),
+            "weekday" => Some(WEEKDAYS_JA[(now.weekday as usize) % 7].to_string()),
             "HH" => Some(format!("{:02}", now.hour)),
             "mm" => Some(format!("{:02}", now.minute)),
             "ss" => Some(format!("{:02}", now.second)),
@@ -233,6 +241,7 @@ mod tests {
             year: 2026,
             month: 12,
             day: 4,
+            weekday: 5, // Friday
             hour: 19,
             minute: 5,
             second: 9,
@@ -244,6 +253,10 @@ mod tests {
         assert_eq!(
             expand_text_template("{date} / {time}", now),
             "2026-12-04 / 19-05-09"
+        );
+        assert_eq!(
+            expand_text_template("{yy}{MM}{dd}_{yyyy}年{MM}月{dd}日({weekday}) {HH}:{mm}", now),
+            "261204_2026年12月04日(金) 19:05"
         );
         assert_eq!(
             expand_text_template("sketch_{yyyy}{MM}{dd}_{HH}{mm}{ss}", now),
@@ -265,6 +278,7 @@ mod tests {
         assert!(now.year >= 2024);
         assert!((1..=12).contains(&now.month));
         assert!((1..=31).contains(&now.day));
+        assert!(now.weekday <= 6);
         assert!(now.hour <= 23);
         assert!(now.minute <= 59);
         assert!(now.second <= 60);
