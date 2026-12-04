@@ -1100,10 +1100,129 @@ fn ensure_window_on_screen(w: &tauri::WebviewWindow) {
     }
 }
 
+const RECREATE_MAX_CONSECUTIVE_FAILURES: u32 = 3;
+const RECREATE_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
+struct RecreateLimiter {
+    in_progress: bool,
+    consecutive_failures: u32,
+    last_failure: Option<std::time::Instant>,
+}
+
+impl RecreateLimiter {
+    fn new() -> Self {
+        Self {
+            in_progress: false,
+            consecutive_failures: 0,
+            last_failure: None,
+        }
+    }
+
+    fn try_begin(&mut self, now: std::time::Instant) -> bool {
+        if self.in_progress || self.consecutive_failures >= RECREATE_MAX_CONSECUTIVE_FAILURES {
+            return false;
+        }
+        if let Some(last) = self.last_failure
+            && now.saturating_duration_since(last) < RECREATE_COOLDOWN
+        {
+            return false;
+        }
+        self.in_progress = true;
+        true
+    }
+
+    fn finish_success(&mut self) {
+        self.in_progress = false;
+        self.consecutive_failures = 0;
+        self.last_failure = None;
+    }
+
+    fn finish_failure(&mut self, now: std::time::Instant) {
+        self.in_progress = false;
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        self.last_failure = Some(now);
+    }
+}
+
+fn recreate_limiter() -> &'static std::sync::Mutex<RecreateLimiter> {
+    static LIMITER: std::sync::OnceLock<std::sync::Mutex<RecreateLimiter>> =
+        std::sync::OnceLock::new();
+    LIMITER.get_or_init(|| std::sync::Mutex::new(RecreateLimiter::new()))
+}
+
+fn configure_main_window(w: &tauri::WebviewWindow) {
+    // Match the dark UI: dark native title bar (and menu bar) on Windows.
+    #[cfg(target_os = "windows")]
+    let _ = w.set_theme(Some(tauri::Theme::Dark));
+    #[cfg(not(target_os = "windows"))]
+    let _ = w;
+}
+
+fn recreate_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    {
+        let mut limiter = recreate_limiter().lock().unwrap_or_else(|p| p.into_inner());
+        if !limiter.try_begin(std::time::Instant::now()) {
+            return None;
+        }
+    }
+
+    let cfg = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .or_else(|| app.config().app.windows.first());
+    let built = match cfg {
+        Some(c) => tauri::WebviewWindowBuilder::from_config(app, c).and_then(|b| b.build()),
+        None => tauri::WebviewWindowBuilder::new(
+            app,
+            "main",
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("PadKey")
+        .inner_size(1280.0, 800.0)
+        .resizable(false)
+        .maximizable(false)
+        .fullscreen(false)
+        .build(),
+    };
+
+    match built {
+        Ok(w) => {
+            #[cfg(not(target_os = "macos"))]
+            if let Ok(menu) = build_menu(app) {
+                let _ = w.set_menu(menu);
+            }
+            configure_main_window(&w);
+            recreate_limiter()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .finish_success();
+            #[cfg(target_os = "windows")]
+            diag_log("window_recreated");
+            Some(w)
+        }
+        Err(e) => {
+            recreate_limiter()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .finish_failure(std::time::Instant::now());
+            eprintln!("PadKey: failed to recreate main window: {e}");
+            #[cfg(target_os = "windows")]
+            diag_log(&format!("window_recreate_failed: {e}"));
+            None
+        }
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
-    if let Some(w) = app.get_webview_window("main") {
+    let win = app
+        .get_webview_window("main")
+        .or_else(|| recreate_main_window(app));
+    if let Some(w) = win {
         let _ = w.show();
         let _ = w.unminimize();
         #[cfg(target_os = "windows")]
@@ -1548,10 +1667,21 @@ pub fn run() {
                 .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             #[cfg(target_os = "windows")]
             init_diag_log(dir.join("padkey.log"));
-            // Match the dark UI: dark native title bar (and menu bar) on Windows.
-            #[cfg(target_os = "windows")]
             if let Some(w) = app.get_webview_window("main") {
-                let _ = w.set_theme(Some(tauri::Theme::Dark));
+                configure_main_window(&w);
+            }
+            #[cfg(debug_assertions)]
+            if let Ok(raw) = std::env::var("PADKEY_DEBUG_DESTROY_SECS")
+                && let Ok(secs) = raw.trim().parse::<u64>()
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(secs));
+                    if let Some(w) = handle.get_webview_window("main") {
+                        eprintln!("PadKey [debug]: destroying main window after {secs}s");
+                        let _ = w.destroy();
+                    }
+                });
             }
             let (rt, problem) = Runtime::load(dir.join("config.json"));
             if let Some(p) = &problem {
@@ -1614,17 +1744,14 @@ pub fn run() {
             show_main_window(app_handle);
         }
         RunEvent::ExitRequested { api, code, .. } => {
-            #[cfg(target_os = "windows")]
-            {
-                if code.is_none() {
-                    diag_log("exit_requested_prevented code=none");
-                    api.prevent_exit();
-                    return;
-                }
-                diag_log(&format!("exit_requested code={code:?}"));
+            if code.is_none() {
+                #[cfg(target_os = "windows")]
+                diag_log("exit_requested_prevented code=none");
+                api.prevent_exit();
+                return;
             }
-            #[cfg(not(target_os = "windows"))]
-            let _ = (api, code);
+            #[cfg(target_os = "windows")]
+            diag_log(&format!("exit_requested code={code:?}"));
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
             }
@@ -1795,5 +1922,39 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn recreate_limiter_prevents_reentry_and_repeated_failures() {
+        let mut lim = RecreateLimiter::new();
+        let t0 = std::time::Instant::now();
+
+        // First attempt succeeds to start; concurrent attempt is rejected.
+        assert!(lim.try_begin(t0));
+        assert!(!lim.try_begin(t0));
+
+        // Failure #1 triggers cooldown.
+        lim.finish_failure(t0);
+        assert!(!lim.try_begin(t0 + std::time::Duration::from_secs(1)));
+        assert!(lim.try_begin(t0 + RECREATE_COOLDOWN));
+
+        // Failure #2 and #3 exhaust consecutive failure budget.
+        let t1 = t0 + RECREATE_COOLDOWN;
+        lim.finish_failure(t1);
+        let t2 = t1 + RECREATE_COOLDOWN;
+        assert!(lim.try_begin(t2));
+        lim.finish_failure(t2);
+
+        // After reaching max consecutive failures, even after cooldown no more retries occur.
+        let t3 = t2 + RECREATE_COOLDOWN * 10;
+        assert!(!lim.try_begin(t3));
+
+        // Success resets the counter and cooldown.
+        let mut lim2 = RecreateLimiter::new();
+        assert!(lim2.try_begin(t0));
+        lim2.finish_failure(t0);
+        assert!(lim2.try_begin(t1));
+        lim2.finish_success();
+        assert!(lim2.try_begin(t1));
     }
 }
