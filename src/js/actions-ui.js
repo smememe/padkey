@@ -584,7 +584,7 @@ function textEditor(action, commit, ctx, inSequence) {
   area.addEventListener('change', () => commit({ ...action, text: area.value }));
 
   const insertWrap = el('div', 'text-insert-wrap');
-  const toggleBtn = el('button', 'btn-tonal small-btn text-insert-btn', '+ 現在の日時を入力 ▾');
+  const toggleBtn = el('button', 'btn-tonal small-btn text-insert-btn', '+日時入力 ▾');
   toggleBtn.type = 'button';
   toggleBtn.setAttribute('aria-expanded', 'false');
 
@@ -603,11 +603,11 @@ function textEditor(action, commit, ctx, inSequence) {
   };
 
   const exampleSpans = [];
-  TEXT_TOKEN_PRESETS.forEach((item, i) => {
+  TEXT_TOKEN_PRESETS.forEach(item => {
     const opt = el('button', 'text-token-option');
     opt.type = 'button';
     opt.title = item.token;
-    const label = el('span', 'text-token-label', `${i + 1}. ${item.label}`);
+    const label = el('span', 'text-token-label', item.label);
     const example = el('span', 'text-token-example', '');
     exampleSpans.push([example, item.token]);
     opt.append(label, example);
@@ -653,14 +653,11 @@ function textEditor(action, commit, ctx, inSequence) {
     }
   });
 
-  insertWrap.append(toggleBtn, menu);
+  const hintRow = el('div', 'text-hint-row');
+  hintRow.append(el('p', 'hint-small', '指定の文字列を入力します。'), toggleBtn);
+  insertWrap.append(hintRow, menu);
 
-  return [
-    area,
-    insertWrap,
-    preview,
-    el('p', 'hint-small', '指定の文字列を入力します。'),
-  ];
+  return [area, insertWrap, preview];
 }
 
 function openEditor(action, commit, ctx, inSequence) {
