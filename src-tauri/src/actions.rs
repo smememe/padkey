@@ -11,12 +11,25 @@ use crate::menus;
 use crate::sender;
 
 pub const COMMON_MENU_ERROR: &str = "メニューはアプリ別プロファイルで設定してください";
+pub const WINDOWS_MENU_ERROR: &str =
+    "Windows ではメニューのアクションは使えません。ショートカットのアクションを使ってください";
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct RunContext {
     pub is_common: bool,
+    pub is_windows: bool,
     /// Set for "試す" in an app-specific profile so the target app is activated before pressing a menu.
     pub try_app: Option<String>,
+}
+
+impl RunContext {
+    pub fn for_current_os(is_common: bool, try_app: Option<String>) -> Self {
+        Self {
+            is_common,
+            is_windows: cfg!(target_os = "windows"),
+            try_app,
+        }
+    }
 }
 
 /// Called with (binding key, error message) when an action fails.
@@ -78,6 +91,9 @@ pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String>
     match action {
         Action::Key { .. } => sender::post(&engine::tap(action), &[]),
         Action::Menu { path } => {
+            if ctx.is_windows {
+                return Err(WINDOWS_MENU_ERROR.into());
+            }
             if ctx.is_common {
                 return Err(COMMON_MENU_ERROR.into());
             }
@@ -332,6 +348,7 @@ mod tests {
     fn common_profile_rejects_menu_and_menu_in_sequence() {
         let common_ctx = RunContext {
             is_common: true,
+            is_windows: false,
             try_app: None,
         };
         let menu = Action::Menu {
@@ -347,5 +364,27 @@ mod tests {
         };
         let err = run_with_context(&seq, &common_ctx).unwrap_err();
         assert!(err.contains(COMMON_MENU_ERROR), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn windows_rejects_menu_and_menu_in_sequence_even_in_app_profile() {
+        let win_app_ctx = RunContext {
+            is_common: false,
+            is_windows: true,
+            try_app: Some("Notepad".into()),
+        };
+        let menu = Action::Menu {
+            path: vec!["ファイル".into(), "保存".into()],
+        };
+        assert_eq!(
+            run_with_context(&menu, &win_app_ctx).unwrap_err(),
+            WINDOWS_MENU_ERROR
+        );
+
+        let seq = Action::Sequence {
+            steps: vec![Action::Wait { ms: 0 }, menu],
+        };
+        let err = run_with_context(&seq, &win_app_ctx).unwrap_err();
+        assert!(err.contains(WINDOWS_MENU_ERROR), "unexpected error: {err}");
     }
 }

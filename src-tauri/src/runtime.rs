@@ -194,10 +194,7 @@ impl Shared {
                 Effect::Run(action) => self.executor.submit(
                     key,
                     action,
-                    RunContext {
-                        is_common: profile == COMMON_PROFILE,
-                        try_app: None,
-                    },
+                    RunContext::for_current_os(profile == COMMON_PROFILE, None),
                 ),
             }
         }

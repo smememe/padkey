@@ -199,6 +199,7 @@ const state = {
   appIcons: new Map(), // appName -> icon data URL (`data:image/png;base64,...`)
   swapMode: false, // true while drag-to-swap mode is active on the device board
   clipboard: null, // { isKnob: boolean, data: object } copied from a control via right-click
+  isMacos: isMacosPlatform(),
 };
 
 const $ = sel => document.querySelector(sel);
@@ -1159,13 +1160,14 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       if (action) onChange(null);
       else renderInspector();
     },
-    { allowMenu: !isCommon },
+    { allowMenu: state.isMacos && !isCommon },
   ));
   if (!shown) return wrap;
   wrap.append(actionBody(shown, {
     allowHold, holdNote,
     toast,
     backend,
+    isMacos: state.isMacos,
     isCommonProfile: isCommon,
     profileApp: isCommon ? null : (curProf.app || curProf.name),
     profileAppLabel: isCommon ? null : curProf.name,
@@ -1861,6 +1863,7 @@ async function main() {
   setLogboxVisible(showLog);
 
   const applyPlatformLabels = isMacos => {
+    state.isMacos = isMacos;
     setIsMacos(isMacos);
     const settingsBtn = $('#settings-btn');
     if (settingsBtn) settingsBtn.title = isMacos ? '設定 (⌘,)' : '設定 (Ctrl+,)';
