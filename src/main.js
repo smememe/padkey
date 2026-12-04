@@ -2,6 +2,7 @@ import {
   DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, firstNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
+import { ICON_GROUPS, ICONS } from './js/icon-data.js';
 import { isMacosPlatform, setIsMacos, shortcutText, isImeKey } from './js/keys.js';
 import { actionBody, actionText, blankAction, typeChips } from './js/actions-ui.js';
 
@@ -215,9 +216,10 @@ function displayText(key) {
   const inherited = isInherited(key);
   const tap = b.press ? (b.label || actionText(b.press)) : (b.label && !b.longPress ? b.label : null);
   const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
-  if (!tap && !long) return null;
-  if (!long && !inherited) return tap;
-  return { tap, long, inherited };
+  const icon = b.icon || null;
+  if (!tap && !long && !icon) return null;
+  if (!long && !inherited && !icon) return tap;
+  return { tap, long, inherited, icon };
 }
 
 // ---------- menus and messages ----------
@@ -722,8 +724,9 @@ function listRows(inst, layout) {
       if (!b) continue;
       const inherited = isInherited(fullKey);
       const name = (c.label ?? c.id) + arrow;
-      const hasTap = !!(b.press || b.label);
-      if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited });
+      const icon = b.icon && Object.hasOwn(ICONS, b.icon) ? b.icon : null;
+      const hasTap = !!(b.press || b.label || icon);
+      if (hasTap) rows.push({ control: c, section, suffix, isLong: false, name, title: b.label ?? '', sum: b.press ? actionText(b.press) : '', long: false, inherited, icon });
       // A long press goes indented under its tap row; with no tap it stands on its own row.
       if (b.longPress) rows.push({ control: c, section, suffix, isLong: true, name: hasTap ? '長押し' : `${name} 長押し`, title: b.longLabel ?? '', sum: actionText(b.longPress), long: hasTap, parent: name, inherited });
     }
@@ -780,10 +783,15 @@ function renderList() {
 
     const what = document.createElement('span');
     what.className = 'al-what';
-    what.textContent = r.title || r.sum || '—';
-    if (r.title && r.sum && r.title !== r.sum) {
+    what.textContent = r.title || (r.icon || r.sum ? '' : '—');
+    if (r.icon) {
+      const ic = iconSvg(r.icon, 13);
+      ic.classList.add('al-icon');
+      what.prepend(ic);
+    }
+    if (r.sum && r.title !== r.sum) {
       const sum = document.createElement('span');
-      sum.className = 'al-sum';
+      sum.className = 'al-sum' + (r.title ? '' : ' solo');
       sum.textContent = r.sum;
       what.append(sum);
     }
@@ -960,7 +968,17 @@ function slotEditor(key, n, isKnob) {
     card.append(row);
   }
 
-  card.append(titleField(b.label, v => save(key, { ...b, label: v })));
+  if (isKnob) {
+    card.append(titleField(b.label, v => save(key, { ...b, label: v })));
+  } else {
+    // Title with an icon button beside it; the icon shows above the title on the control.
+    const row = document.createElement('div');
+    row.className = 'title-row';
+    row.append(titleField(b.label, v => save(key, { ...b, label: v })));
+    const { button, picker } = iconPicker(b.icon, v => save(key, { ...b, icon: v }));
+    row.append(button);
+    card.append(row, picker);
+  }
 
   card.append(actionEditor({
     key, which: 'press',
@@ -1020,6 +1038,54 @@ function repeatField(value, onSave) {
   });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
   return row;
+}
+
+/** A small inline SVG of a Lucide icon. */
+function iconSvg(name, size) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, String(v));
+  svg.innerHTML = ICONS[name];
+  return svg;
+}
+
+/** The icon button next to the title, and the grid it opens. `onSave` gets a name, or undefined for none. */
+function iconPicker(value, onSave) {
+  const current = value && Object.hasOwn(ICONS, value) ? value : null;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'icon-pick-btn';
+  button.title = 'アイコン';
+  if (current) button.append(iconSvg(current, 20));
+  else { const t = document.createElement('span'); t.className = 'none'; t.textContent = 'なし'; button.append(t); }
+
+  const picker = document.createElement('div');
+  picker.className = 'icon-picker';
+  picker.hidden = true;
+  const none = document.createElement('button');
+  none.type = 'button';
+  none.className = 'btn-text small-btn icon-picker-none';
+  none.textContent = 'アイコンなし';
+  none.addEventListener('click', () => onSave(undefined));
+  picker.append(none);
+  for (const g of ICON_GROUPS) {
+    const h = document.createElement('div');
+    h.className = 'icon-picker-group';
+    h.textContent = g.label;
+    const grid = document.createElement('div');
+    grid.className = 'icon-picker-grid';
+    for (const it of g.items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = it.ja;
+      if (it.name === current) b.className = 'on';
+      b.append(iconSvg(it.name, 18));
+      b.addEventListener('click', () => onSave(it.name));
+      grid.append(b);
+    }
+    picker.append(h, grid);
+  }
+  button.addEventListener('click', () => { picker.hidden = !picker.hidden; });
+  return { button, picker };
 }
 
 /** A "表示名" text field; `onSave` gets the trimmed text, or undefined when emptied. */
@@ -1094,7 +1160,7 @@ function stopRecording() {
 
 async function save(key, binding) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
-  const empty = !clean.label && !clean.longLabel && !clean.press && !clean.longPress;
+  const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.press && !clean.longPress;
   try {
     state.config = await backend.setBinding(key, empty ? null : clean, state.profile);
     renderStage();

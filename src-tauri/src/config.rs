@@ -157,6 +157,9 @@ pub struct Binding {
     /// Title of the tap action (shown on the control).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Icon shown above the title on buttons, keys and pads (a name from `src/js/icon-data.js`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub press: Option<Action>,
     /// Title of the long-press action.
@@ -170,6 +173,7 @@ pub struct Binding {
 }
 
 pub const REPEAT_MAX: u8 = 10;
+pub const ICON_NAME_MAX: usize = 40;
 
 impl Binding {
     /// Times one press/detent sends the action.
@@ -180,6 +184,7 @@ impl Binding {
     pub fn is_empty(&self) -> bool {
         let blank = |s: &Option<String>| s.as_deref().unwrap_or("").is_empty();
         blank(&self.label)
+            && blank(&self.icon)
             && blank(&self.long_label)
             && self.press.is_none()
             && self.long_press.is_none()
@@ -453,6 +458,19 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
+    if let Some(icon) = &b.icon {
+        if is_knob {
+            return Err(format!("{key}: ノブにはアイコンを付けられません"));
+        }
+        let ok = !icon.is_empty()
+            && icon.len() <= ICON_NAME_MAX
+            && icon
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !ok {
+            return Err(format!("{key}: アイコンの名前が正しくありません"));
+        }
+    }
     if let Some(n) = b.repeat {
         if !is_knob && n != 1 {
             return Err(format!("{key}: 回数を変えられるのはノブだけです"));
@@ -565,6 +583,7 @@ mod tests {
             long_label: Some("別名で保存".into()),
             long_press: Some(key("KeyS", false)),
             repeat: None,
+            icon: None,
         };
         validate_binding("fm1/btn.FX", &ok).unwrap();
         let hold_and_long = Binding {
@@ -819,5 +838,47 @@ mod tests {
             ..old
         };
         assert!(validate_binding("fm1/knob.KNOB1:cw", &big).is_err());
+    }
+
+    #[test]
+    fn icon_rules() {
+        // Old files without `icon` still load, and the field survives a round trip.
+        let old: Binding = serde_json::from_str(r#"{"label":"A"}"#).unwrap();
+        assert_eq!(old.icon, None);
+        let with_icon = Binding {
+            icon: Some("paint-bucket".into()),
+            ..old.clone()
+        };
+        let json = serde_json::to_string(&with_icon).unwrap();
+        assert!(json.contains(r#""icon":"paint-bucket""#));
+        let back: Binding = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, with_icon);
+        assert!(validate_binding("fm1/btn.FX", &with_icon).is_ok());
+        // An icon alone keeps the binding.
+        assert!(
+            !Binding {
+                icon: Some("pen".into()),
+                ..Binding::default()
+            }
+            .is_empty()
+        );
+        // Knobs cannot have icons; names are lowercase words joined by '-'.
+        assert!(validate_binding("fm1/knob.KNOB1:cw", &with_icon).is_err());
+        for bad in [
+            "",
+            "Pen",
+            "pen tool",
+            "../x",
+            &"a".repeat(ICON_NAME_MAX + 1),
+        ] {
+            let b = Binding {
+                icon: Some(bad.to_string()),
+                ..old.clone()
+            };
+            assert!(
+                validate_binding("fm1/btn.FX", &b).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
     }
 }

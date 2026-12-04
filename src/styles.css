@@ -108,7 +108,9 @@ body.list-open .appbar-lead { width: 16px; }
 .assign-list .al-shape { display: block; }
 .assign-list .al-name { color: var(--md-on-surface-variant); font-size: 12px; white-space: nowrap; }
 .assign-list .al-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--md-on-surface); }
-.assign-list .al-what .al-sum { color: var(--md-on-surface-variant); margin-left: 6px; }
+.assign-list .al-what .al-icon { width: 1em; height: 1em; margin-right: 5px; vertical-align: -0.125em; stroke-width: 2.5; }
+.assign-list .al-what .al-sum { color: var(--md-on-surface-variant); margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(230, 224, 233, .12); font-size: 12px; }
+.assign-list .al-what .al-sum.solo { margin-left: 0; }
 .assign-list .al-row.long .al-name { font-size: 11px; }
 .assign-list .al-empty { padding: 5px 8px; cursor: default; color: var(--md-on-surface-variant); font-size: 12px; }
 .assign-list .al-empty:hover { background: none; }
@@ -159,7 +161,7 @@ body.list-open .appbar-lead { width: 16px; }
 .swap-switch[aria-checked="true"] { color: var(--md-on-surface); }
 .swap-switch[aria-checked="true"] .swap-switch-track { background: var(--md-primary); border-color: var(--md-primary); }
 .swap-switch[aria-checked="true"] .swap-switch-thumb { top: 1px; left: 19px; width: 16px; height: 16px; background: var(--md-on-primary); }
-.board { display: grid; place-items: center; padding: 12px; min-height: 0; overflow: hidden; }
+.board { display: grid; place-items: center; padding: 6px; min-height: 0; overflow: hidden; }
 .board.swap-mode .control:not(.inactive) { cursor: grab; }
 .board.swap-mode .control.drag-source { opacity: .45; cursor: grabbing; }
 .board.swap-mode .control.drag-target .face, .board.swap-mode .control.drag-target .face-border { stroke: var(--md-primary); stroke-width: 3; stroke-dasharray: 6 3; }
@@ -190,6 +192,20 @@ body.list-open .appbar-lead { width: 16px; }
 .control.assigned .assign { fill: #ffffff; }
 .control.assigned .assign.long { fill: var(--md-on-surface); font-weight: 500; }
 .control.assigned .pointer { stroke: #ffffff; }
+.control .assign-icon { color: #ffffff; pointer-events: none; }
+.title-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-bottom: 12px; }
+.title-row .field { margin-bottom: 0; }
+.icon-pick-btn { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--md-outline); border-radius: 6px; background: var(--md-surface-container-lowest); color: var(--md-on-surface); cursor: pointer; }
+.icon-pick-btn:hover { border-color: var(--md-on-surface-variant); }
+.icon-pick-btn .none { font-size: 11px; color: var(--md-outline); }
+.icon-picker { margin: -4px 0 12px; padding: 8px; border: 1px solid var(--md-outline-variant); border-radius: 10px; background: var(--md-surface-container-low); max-height: 300px; overflow-y: auto; }
+.icon-picker[hidden] { display: none; }
+.icon-picker-group { margin: 6px 2px 4px; font-size: 11px; font-weight: 600; color: var(--md-outline); }
+.icon-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, 32px); gap: 4px; }
+.icon-picker-grid button { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--md-on-surface); cursor: pointer; }
+.icon-picker-grid button:hover { background: var(--md-surface-container-highest); }
+.icon-picker-grid button.on { border-color: #ffffff; background: rgba(244, 249, 255, .16); }
+.icon-picker-none { margin-bottom: 4px; }
 .control.assigned.inherited { opacity: .55; }
 .control.assigned.inherited .face, .control.assigned.inherited .face-border { stroke-dasharray: 4 3; }
 .control .assign.inherited-text { opacity: .55; }
@@ -198,7 +214,7 @@ body.list-open .appbar-lead { width: 16px; }
 .control .name { fill: var(--md-on-surface); font-size: 12px; }
 .control .name.dim { fill: #c9c4d2; }
 .control .caption { fill: #d4d4d8; font-size: 10px; }
-.control .assign { fill: var(--md-on-surface); font-weight: 600; }
+.control .assign { fill: var(--md-on-surface); font-weight: 700; }
 .control .assign.empty { fill: #b3aebd; font-weight: 400; }
 .control.knob .caption { display: none; }
 .control.inactive { cursor: default; }

@@ -93,6 +93,17 @@ for (const p of sorted) {
   const source = p.repository ? ` (${p.repository})` : '';
   out.push(`- **${p.name} ${p.version}**${source}: ${refs.length ? refs.join(', ') : 'no license file in the published crate'}`);
 }
+out.push(
+  '',
+  '## Icons',
+  '',
+  'The icons on the controls are from Lucide (https://lucide.dev), bundled in `src/icons` and',
+  '`src/js/icon-data.js`, under the ISC License:',
+  '',
+  '```',
+  readFileSync(join(root, 'src/icons/LICENSE-lucide.txt'), 'utf8').trim(),
+  '```',
+);
 out.push('', '## License texts', '');
 bodies.forEach((t, i) => out.push(`### Text ${i + 1}`, '', '```', t, '```', ''));
 

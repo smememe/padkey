@@ -2,7 +2,11 @@
 // Like the Stream Deck app, what a control does is written on the control itself, because the
 // FM-1 has too many keys for a list to be readable.
 
+import { ICONS } from './icon-data.js';
+
 const NS = 'http://www.w3.org/2000/svg';
+/** Lucide draws at 2; a little heavier reads better on the small controls. */
+export const ICON_STROKE = 2.5;
 
 function el(name, attrs, text) {
   const e = document.createElementNS(NS, name);
@@ -40,6 +44,15 @@ function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
   return t;
 }
 
+/** A Lucide icon (by name) drawn in a size×size box centred on (cx, cy); null for an unknown name. */
+export function iconNode(name, cx, cy, size) {
+  const body = name && Object.hasOwn(ICONS, name) ? ICONS[name] : null;
+  if (!body) return null;
+  const s = el('svg', { x: cx - size / 2, y: cy - size / 2, width: size, height: size, viewBox: '0 0 24 24', class: 'assign-icon', fill: 'none', stroke: 'currentColor', 'stroke-width': ICON_STROKE, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  s.innerHTML = body;
+  return s;
+}
+
 /**
  * @param {object} layout
  * @param {(key: string) => (string|{tap?: string|null, long?: string|null, inherited?: boolean}|null)} assigned
@@ -47,7 +60,9 @@ function fitted(x, y, s, maxWidth, size, cls, minSize = 9) {
  *   to show for a control id, or `${id}:cw` / `${id}:ccw` for knob directions; null when nothing is assigned.
  */
 export function renderLayout(layout, assigned) {
-  const svg = el('svg', { viewBox: `0 0 ${layout.width} ${layout.height}`, class: 'layout ' + layout.id, role: 'img', 'aria-label': layout.name });
+  // Trim most of the empty margin around the body so the unit is drawn as large as the stage allows.
+  const m = 14;
+  const svg = el('svg', { viewBox: `${m} ${m} ${layout.width - 2 * m} ${layout.height - 2 * m}`, class: 'layout ' + layout.id, role: 'img', 'aria-label': layout.name });
   let defs = null;
   for (const s of layout.shapes) {
     if (s.type === 'rect') svg.append(el('rect', { x: s.x, y: s.y, width: s.w, height: s.h, rx: s.r ?? 0, class: 'shape ' + s.style }));
@@ -81,6 +96,7 @@ export function renderLayout(layout, assigned) {
       const tap = typeof raw === 'string' ? raw : (raw?.tap ?? null);
       const long = typeof raw === 'object' && raw ? (raw.long ?? null) : null;
       const inherited = !!(typeof raw === 'object' && raw?.inherited);
+      const icon = typeof raw === 'object' && raw ? (raw.icon ?? null) : null;
       if (inherited) g.classList.add('inherited');
       const cx = c.x + c.w / 2;
       const big = c.kind === 'pad';
@@ -125,17 +141,51 @@ export function renderLayout(layout, assigned) {
         const tapSize = big ? 16 : 11;
         const longSize = big ? 14 : 10;
 
-        if (tap) {
+        const tapIcon = iconNode(icon, cx, tapY, Math.min(c.h * 0.23, big ? 17 : 11));
+        if (tapIcon) {
+          g.append(tapIcon);
+        } else if (tap) {
           g.append(fitted(cx, tapY, tap, maxW, tapSize, 'assign', 8));
         }
         g.append(fitted(cx, longY, long, maxW, longSize, 'assign long', 7));
       } else {
         g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
-        if (tap) g.classList.add('assigned');
+        if (tap || icon) g.classList.add('assigned');
         // Buttons, keys and pads. Unassigned: the printed name (FX, PLAY / STOP, F3, Pad 1…)
         // small at the bottom. Assigned: only the assignment, centred, with the name hidden
         // (the macropad firmware ignores the printed functions anyway).
-        if (tap) {
+        // With a title, the title keeps the same size as without an icon (at the bottom,
+        // broken into two lines when it is too long for one) and the icon takes the room
+        // left above it.
+        const textSize = big ? 18 : 12;
+        const maxTW = c.w - 6;
+        const pad = c.h * 0.1;
+        const chars = tap ? [...tap] : [];
+        const twoLines = Boolean(tap) && fit(tap, maxTW, textSize).text !== tap && chars.length >= 2;
+        const lineSize = twoLines ? textSize - 1 : textSize;
+        const lh = big ? 20 : 13;
+        // Icon and title as one block, centred in the button, with no gap between them.
+        const textH = lineSize * 1.2 + (twoLines ? lh : 0);
+        const gap = 2;
+        const iconRoom = tap ? c.h - 2 * pad - textH - gap : c.h * 0.38;
+        const iconSize = Math.max(6, Math.min(c.w * 0.32, iconRoom, big ? 26 : 14));
+        const blockTop = c.y + (c.h - (tap ? iconSize + gap + textH : iconSize)) / 2;
+        const iconY = blockTop + iconSize / 2;
+        const lastY = blockTop + iconSize + gap + textH - lineSize * 0.6;
+        const ic = iconNode(icon, cx, iconY, iconSize);
+        if (ic) {
+          // Icon in the upper part, the title below it.
+          g.append(ic);
+          if (twoLines) {
+            const half = Math.ceil(chars.length / 2);
+            const ta = fitted(cx, lastY - lh, chars.slice(0, half).join(''), maxTW, lineSize, 'assign');
+            const tb = fitted(cx, lastY, chars.slice(half).join(''), maxTW, lineSize, 'assign');
+            ta.append(el('title', {}, tap));
+            g.append(ta, tb);
+          } else if (tap) {
+            g.append(fitted(cx, lastY, tap, maxTW, lineSize, 'assign', 8));
+          }
+        } else if (tap) {
           const size = big ? 18 : 12, maxW = c.w - 6;
           const one = fit(tap, maxW, size);
           const chars = [...tap];

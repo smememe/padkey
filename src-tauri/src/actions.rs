@@ -206,7 +206,10 @@ pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
                 now.year, now.month, now.day, now.hour, now.minute, now.second
             )),
             "date" => Some(format!("{:04}-{:02}-{:02}", now.year, now.month, now.day)),
-            "time" => Some(format!("{:02}-{:02}-{:02}", now.hour, now.minute, now.second)),
+            "time" => Some(format!(
+                "{:02}-{:02}-{:02}",
+                now.hour, now.minute, now.second
+            )),
             "yyyy" => Some(format!("{:04}", now.year)),
             "yy" => Some(format!("{:02}", now.year.rem_euclid(100))),
             "MM" => Some(format!("{:02}", now.month)),
@@ -255,7 +258,10 @@ mod tests {
             "2026-12-04 / 19-05-09"
         );
         assert_eq!(
-            expand_text_template("{yy}{MM}{dd}_{yyyy}年{MM}月{dd}日({weekday}) {HH}:{mm}", now),
+            expand_text_template(
+                "{yy}{MM}{dd}_{yyyy}年{MM}月{dd}日({weekday}) {HH}:{mm}",
+                now
+            ),
             "261204_2026年12月04日(金) 19:05"
         );
         assert_eq!(
@@ -266,10 +272,7 @@ mod tests {
             expand_text_template("plain text {unknown} {unclosed", now),
             "plain text {unknown} {unclosed"
         );
-        assert_eq!(
-            expand_text_template("{{{date}}}", now),
-            "{{2026-12-04}}"
-        );
+        assert_eq!(expand_text_template("{{{date}}}", now), "{{2026-12-04}}");
     }
 
     #[test]
