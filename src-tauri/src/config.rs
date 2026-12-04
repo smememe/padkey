@@ -165,6 +165,9 @@ pub struct Binding {
     /// Title of the long-press action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_label: Option<String>,
+    /// Icon shown for the long-press action (a name from `src/js/icon-data.js`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_press: Option<Action>,
     /// Knobs only: how many times one detent sends the action (missing = 1).
@@ -186,6 +189,7 @@ impl Binding {
         blank(&self.label)
             && blank(&self.icon)
             && blank(&self.long_label)
+            && blank(&self.long_icon)
             && self.press.is_none()
             && self.long_press.is_none()
     }
@@ -458,7 +462,7 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
-    if let Some(icon) = &b.icon {
+    for icon in [&b.icon, &b.long_icon].into_iter().flatten() {
         if is_knob {
             return Err(format!("{key}: ノブにはアイコンを付けられません"));
         }
@@ -584,6 +588,7 @@ mod tests {
             long_press: Some(key("KeyS", false)),
             repeat: None,
             icon: None,
+            long_icon: None,
         };
         validate_binding("fm1/btn.FX", &ok).unwrap();
         let hold_and_long = Binding {
@@ -842,19 +847,22 @@ mod tests {
 
     #[test]
     fn icon_rules() {
-        // Old files without `icon` still load, and the field survives a round trip.
+        // Old files without `icon` or `longIcon` still load, and both fields survive a round trip.
         let old: Binding = serde_json::from_str(r#"{"label":"A"}"#).unwrap();
         assert_eq!(old.icon, None);
+        assert_eq!(old.long_icon, None);
         let with_icon = Binding {
             icon: Some("paint-bucket".into()),
+            long_icon: Some("eraser".into()),
             ..old.clone()
         };
         let json = serde_json::to_string(&with_icon).unwrap();
         assert!(json.contains(r#""icon":"paint-bucket""#));
+        assert!(json.contains(r#""longIcon":"eraser""#));
         let back: Binding = serde_json::from_str(&json).unwrap();
         assert_eq!(back, with_icon);
         assert!(validate_binding("fm1/btn.FX", &with_icon).is_ok());
-        // An icon alone keeps the binding.
+        // An icon (or longIcon) alone keeps the binding.
         assert!(
             !Binding {
                 icon: Some("pen".into()),
@@ -862,8 +870,25 @@ mod tests {
             }
             .is_empty()
         );
+        assert!(
+            !Binding {
+                long_icon: Some("eraser".into()),
+                ..Binding::default()
+            }
+            .is_empty()
+        );
         // Knobs cannot have icons; names are lowercase words joined by '-'.
         assert!(validate_binding("fm1/knob.KNOB1:cw", &with_icon).is_err());
+        assert!(
+            validate_binding(
+                "fm1/knob.KNOB1:cw",
+                &Binding {
+                    long_icon: Some("eraser".into()),
+                    ..old.clone()
+                }
+            )
+            .is_err()
+        );
         for bad in [
             "",
             "Pen",
@@ -877,7 +902,15 @@ mod tests {
             };
             assert!(
                 validate_binding("fm1/btn.FX", &b).is_err(),
-                "{bad:?} should be rejected"
+                "{bad:?} should be rejected for icon"
+            );
+            let b_long = Binding {
+                long_icon: Some(bad.to_string()),
+                ..old.clone()
+            };
+            assert!(
+                validate_binding("fm1/btn.FX", &b_long).is_err(),
+                "{bad:?} should be rejected for long_icon"
             );
         }
     }

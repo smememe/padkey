@@ -315,4 +315,88 @@ describe('render.js icon and label layout', () => {
       assert.ok(findAssignTexts(g).length >= 1, `${c.id} title shown`);
     }
   });
+
+  test('long-press icon stacks vertically on pads and keys and sits side-by-side on small buttons without overflow', () => {
+    const controls = [
+      { id: 'pad.1', kind: 'pad', label: 'Pad 1', x: 20, y: 20, w: 97, h: 97 },
+      { id: 'key.1', kind: 'key', label: 'C4', x: 140, y: 20, w: 47, h: 104 },
+      { id: 'btn.1', kind: 'button', label: 'B1', x: 210, y: 20, w: 49, h: 49 },
+    ];
+    const svg = renderLayout(makeLayout(controls), id => {
+      if (id === 'btn.1') return { tap: '保存', icon: 'save', long: '別名で保存', longIcon: 'copy' };
+      return { tap: 'ペン', icon: 'pen', long: '鉛筆', longIcon: 'pencil' };
+    });
+
+    // Pad and tall key: lower half stacks icon above title vertically, inside lower half.
+    for (const c of controls.slice(0, 2)) {
+      const g = findControl(svg, c.id);
+      const icons = g.children.filter(ch => ch.tag === 'svg' && hasClass(ch, 'assign-icon'));
+      const longIc = icons.find(ch => hasClass(ch, 'long'));
+      const longText = findAssignTexts(g).find(t => hasClass(t, 'long'));
+      assert.ok(longIc, `${c.id} should render a long-press icon`);
+      assert.ok(longText, `${c.id} should render a long-press title`);
+
+      const midY = c.y + c.h / 2;
+      const icY = num(longIc, 'y');
+      const icH = num(longIc, 'height');
+      const icX = num(longIc, 'x');
+      const icW = num(longIc, 'width');
+      const halfText = num(longText, 'font-size') * 0.6;
+      const textY = num(longText, 'y');
+
+      assert.ok(icX >= c.x && icX + icW <= c.x + c.w, `${c.id} long icon horizontally within control`);
+      assert.ok(icY >= midY, `${c.id} long icon starts in lower half`);
+      assert.ok(icY + icH <= textY - halfText, `${c.id} long icon stacked above title`);
+      assert.ok(textY + halfText <= c.y + c.h, `${c.id} long title stays inside bottom edge`);
+    }
+
+    // Small button: lower half places icon to the left of truncated title on the same row.
+    const btn = controls[2];
+    const btnG = findControl(svg, btn.id);
+    const btnLongIc = btnG.children.find(ch => ch.tag === 'svg' && hasClass(ch, 'assign-icon') && hasClass(ch, 'long'));
+    const btnLongText = findAssignTexts(btnG).find(t => hasClass(t, 'long'));
+    assert.ok(btnLongIc, 'btn.1 should render a long-press icon');
+    assert.ok(btnLongText, 'btn.1 should render a long-press title');
+
+    const midY = btn.y + btn.h / 2;
+    const icX = num(btnLongIc, 'x');
+    const icY = num(btnLongIc, 'y');
+    const icW = num(btnLongIc, 'width');
+    const icH = num(btnLongIc, 'height');
+    const textX = num(btnLongText, 'x');
+    const textY = num(btnLongText, 'y');
+    const halfText = num(btnLongText, 'font-size') * 0.6;
+    const textW = textWidth(btnLongText.textContent, num(btnLongText, 'font-size'));
+
+    assertClose(icY + icH / 2, textY, 1e-6, 'btn.1 long icon and title share vertical centre');
+    assert.ok(icX + icW < textX - textW / 2 + 1e-6, 'btn.1 long icon sits to the left of title');
+    assert.ok(icX >= btn.x && textX + textW / 2 <= btn.x + btn.w, 'btn.1 side-by-side block stays within horizontal bounds');
+    assert.ok(icY >= midY && icY + icH <= btn.y + btn.h, 'btn.1 long icon stays inside lower half');
+    assert.ok(textY - halfText >= midY && textY + halfText <= btn.y + btn.h, 'btn.1 long title stays inside lower half');
+    assert.ok(btnLongText.textContent.endsWith('…'), 'btn.1 long title truncates with ellipsis');
+    assert.ok(btnLongText.children.some(ch => ch.tag === 'title' && ch.textContent === '別名で保存'), 'btn.1 full long title kept in <title>');
+  });
+
+  test('long-press icon handles icon-only, unknown name fallback, and longNoAction class', () => {
+    const controls = [
+      { id: 'btn.iconOnly', kind: 'button', label: 'B1', x: 20, y: 20, w: 49, h: 49 },
+      { id: 'btn.unknown', kind: 'button', label: 'B2', x: 80, y: 20, w: 49, h: 49 },
+    ];
+    const svg = renderLayout(makeLayout(controls), id => (id === 'btn.iconOnly'
+      ? { tap: 'ペン', long: null, longIcon: 'eraser', longNoAction: true }
+      : { tap: 'ペン', long: '鉛筆', longIcon: 'no-such-icon' }));
+
+    const gOnly = findControl(svg, 'btn.iconOnly');
+    assert.ok(hasClass(gOnly, 'has-long'));
+    assert.ok(hasClass(gOnly, 'long-no-action'));
+    const icOnly = gOnly.children.find(ch => ch.tag === 'svg' && hasClass(ch, 'assign-icon') && hasClass(ch, 'long'));
+    assert.ok(icOnly);
+    assert.equal(findAssignTexts(gOnly).filter(t => hasClass(t, 'long')).length, 0);
+
+    const gUnk = findControl(svg, 'btn.unknown');
+    assert.equal(gUnk.children.filter(ch => ch.tag === 'svg' && hasClass(ch, 'long')).length, 0);
+    const unkText = findAssignTexts(gUnk).find(t => hasClass(t, 'long'));
+    assert.ok(unkText);
+    assert.equal(unkText.textContent, '鉛筆');
+  });
 });

@@ -99,15 +99,18 @@ export function renderLayout(layout, assigned) {
       const long = typeof raw === 'object' && raw ? (raw.long ?? null) : null;
       const inherited = !!(typeof raw === 'object' && raw?.inherited);
       const icon = typeof raw === 'object' && raw ? (raw.icon ?? null) : null;
+      const longIcon = typeof raw === 'object' && raw ? (raw.longIcon ?? null) : null;
       if (inherited) g.classList.add('inherited');
-      // Title or icon set but no tap action yet: drawn greyed out.
+      // Title or icon set but no action yet: drawn greyed out.
       if (typeof raw === 'object' && raw?.tapNoAction) g.classList.add('tap-no-action');
+      if (typeof raw === 'object' && raw?.longNoAction) g.classList.add('long-no-action');
       const cx = c.x + c.w / 2;
       const big = c.kind === 'pad';
+      const hasLong = Boolean(long || longIcon);
 
-      if (long) {
+      if (hasLong) {
         g.classList.add('assigned', 'has-long');
-        if (!tap) g.classList.add('tap-empty');
+        if (!tap && !icon) g.classList.add('tap-empty');
 
         if (!defs) {
           defs = el('defs', {});
@@ -119,12 +122,13 @@ export function renderLayout(layout, assigned) {
         defs.append(clip);
 
         const midY = c.y + c.h / 2;
+        const halfH = c.h / 2;
         g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
         g.append(el('rect', {
           x: c.x,
           y: midY,
           width: c.w,
-          height: c.h / 2,
+          height: halfH,
           class: 'face-long',
           'clip-path': `url(#${clipId})`,
         }));
@@ -149,7 +153,7 @@ export function renderLayout(layout, assigned) {
         // With both an icon and a title, stack them as one block centred in the upper half.
         const nameSize = big ? 13 : 9;
         const gap = 1;
-        const blockTop = c.y + (c.h / 2 - (iconSize + gap + nameSize * 1.2)) / 2;
+        const blockTop = c.y + (halfH - (iconSize + gap + nameSize * 1.2)) / 2;
         const tapIcon = iconNode(icon, cx, tap ? blockTop + iconSize / 2 : tapY, iconSize);
         if (tapIcon) {
           g.append(tapIcon);
@@ -157,7 +161,52 @@ export function renderLayout(layout, assigned) {
         } else if (tap) {
           g.append(fitted(cx, tapY, tap, maxW, tapSize, 'assign', 8));
         }
-        g.append(fitted(cx, longY, long, maxW, longSize, 'assign long', 7));
+
+        // Lower half (long press): stack vertically when halfH >= 36 (pads and tall keys);
+        // place icon and truncated title side-by-side on shorter buttons so nothing overflows.
+        const hasValidLongIcon = Boolean(longIcon && Object.hasOwn(ICONS, longIcon));
+        if (hasValidLongIcon) {
+          if (halfH >= 36) {
+            const lIconSize = Math.max(6, Math.min(c.h * 0.23, big ? 17 : 11));
+            const lNameSize = big ? 13 : 9;
+            const lGap = 1;
+            const lBlockTop = midY + (halfH - (lIconSize + lGap + lNameSize * 1.2)) / 2;
+            const lIcon = iconNode(longIcon, cx, long ? lBlockTop + lIconSize / 2 : longY, lIconSize);
+            if (lIcon) {
+              lIcon.classList.add('long');
+              g.append(lIcon);
+            }
+            if (long) {
+              g.append(fitted(cx, lBlockTop + lIconSize + lGap + lNameSize * 0.6, long, maxW, lNameSize, 'assign long', 7));
+            }
+          } else if (long) {
+            const lIconSize = Math.max(6, Math.min(halfH * 0.5, 10));
+            const lGap = 2;
+            const availW = Math.max(8, maxW - lIconSize - lGap);
+            const f = fit(long, availW, 9, 7);
+            const tw = Math.min(availW, textWidth(f.text, f.size));
+            const totalW = lIconSize + lGap + tw;
+            const startX = cx - totalW / 2;
+            const lIcon = iconNode(longIcon, startX + lIconSize / 2, longY, lIconSize);
+            if (lIcon) {
+              lIcon.classList.add('long');
+              g.append(lIcon);
+            }
+            const t = label(startX + lIconSize + lGap + tw / 2, longY, f.text, 'assign long');
+            t.setAttribute('font-size', f.size);
+            if (f.text !== long) t.append(el('title', {}, long));
+            g.append(t);
+          } else {
+            const lIconSize = Math.max(6, Math.min(halfH * 0.5, 10));
+            const lIcon = iconNode(longIcon, cx, longY, lIconSize);
+            if (lIcon) {
+              lIcon.classList.add('long');
+              g.append(lIcon);
+            }
+          }
+        } else if (long) {
+          g.append(fitted(cx, longY, long, maxW, longSize, 'assign long', 7));
+        }
       } else {
         g.append(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: c.r ?? 0, class: 'face' }));
         if (tap || icon) g.classList.add('assigned');
