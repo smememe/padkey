@@ -1,7 +1,9 @@
 //! Runs the actions other than hotkeys (menu item, mouse click, text, sequence with waits) on
 //! one worker thread, in order, so a sequence's waits never hold up the MIDI input.
 
+use std::collections::HashSet;
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,30 +35,92 @@ impl RunContext {
 }
 
 /// Called with (binding key, error message) when an action fails.
-pub type OnError = Box<dyn Fn(&str, &str) + Send>;
+pub type OnError = Box<dyn Fn(&str, &str) + Send + Sync>;
+type SharedOnError = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+const MAX_CONCURRENT_SEQUENCES: usize = 8;
+
+struct SequenceGuard {
+    key: String,
+    active: Arc<Mutex<HashSet<String>>>,
+}
+
+impl Drop for SequenceGuard {
+    fn drop(&mut self) {
+        self.active
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.key);
+    }
+}
 
 pub struct Executor {
     tx: Sender<(String, Action, RunContext)>,
+    on_error: SharedOnError,
+    active_sequences: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Executor {
     pub fn start(on_error: OnError) -> Executor {
         let (tx, rx) = mpsc::channel::<(String, Action, RunContext)>();
+        let on_error: SharedOnError = Arc::from(on_error);
+        let worker_err = on_error.clone();
         thread::Builder::new()
             .name("padkey-actions".into())
             .spawn(move || {
                 for (key, action, ctx) in rx {
                     if let Err(e) = run_with_context(&action, &ctx) {
                         eprintln!("PadKey: {key}: {e}");
-                        on_error(&key, &e);
+                        worker_err(&key, &e);
                     }
                 }
             })
             .expect("failed to start the action thread");
-        Executor { tx }
+        Executor {
+            tx,
+            on_error,
+            active_sequences: Arc::new(Mutex::new(HashSet::new())),
+        }
     }
 
     pub fn submit(&self, binding_key: &str, action: Action, ctx: RunContext) {
+        // Run sequences on their own short-lived thread so long `Wait` steps never stall other
+        // buttons. Ignore duplicate triggers of the same sequence while it is still running.
+        if matches!(action, Action::Sequence { .. }) {
+            let mut active = self
+                .active_sequences
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            if active.contains(binding_key) || active.len() >= MAX_CONCURRENT_SEQUENCES {
+                return;
+            }
+            active.insert(binding_key.to_string());
+            drop(active);
+
+            let key = binding_key.to_string();
+            let on_error = self.on_error.clone();
+            let active_set = self.active_sequences.clone();
+            let spawned = thread::Builder::new()
+                .name("padkey-sequence".into())
+                .spawn(move || {
+                    let _guard = SequenceGuard {
+                        key: key.clone(),
+                        active: active_set,
+                    };
+                    if let Err(e) = run_with_context(&action, &ctx) {
+                        eprintln!("PadKey: {key}: {e}");
+                        on_error(&key, &e);
+                    }
+                });
+            if let Err(e) = spawned {
+                self.active_sequences
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .remove(binding_key);
+                eprintln!("PadKey: {binding_key}: failed to spawn sequence thread: {e}");
+            }
+            return;
+        }
         // The worker lives as long as the app; a send can only fail while quitting.
         let _ = self.tx.send((binding_key.to_string(), action, ctx));
     }
@@ -431,5 +495,34 @@ mod tests {
         );
         let err = run_with_context(binding.long_press.as_ref().unwrap(), &ctx).unwrap_err();
         assert!(err.contains(COMMON_MENU_ERROR), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn sequence_wait_does_not_block_other_actions() {
+        let (done_tx, done_rx) = mpsc::channel::<String>();
+        let exec = Executor::start(Box::new(move |key, _| {
+            let _ = done_tx.send(key.to_string());
+        }));
+        let slow_seq = Action::Sequence {
+            steps: vec![Action::Wait { ms: 400 }],
+        };
+        let fast_rejected_menu = Action::Menu {
+            path: vec!["ファイル".into(), "保存".into()],
+        };
+        let common_ctx = RunContext {
+            is_common: true,
+            is_windows: false,
+            try_app: None,
+        };
+
+        let start = Instant::now();
+        exec.submit("fm1/btn.HOME", slow_seq, common_ctx.clone());
+        exec.submit("fm1/btn.FX", fast_rejected_menu, common_ctx);
+
+        let finished_key = done_rx
+            .recv_timeout(Duration::from_millis(200))
+            .expect("other button action should complete without waiting for the 400 ms sequence");
+        assert_eq!(finished_key, "fm1/btn.FX");
+        assert!(start.elapsed() < Duration::from_millis(250));
     }
 }

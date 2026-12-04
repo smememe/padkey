@@ -1245,10 +1245,40 @@ function switchProfile(profileId) {
   refresh();
 }
 
+let confirmResolve = null;
+
+function closeConfirmModal(accepted) {
+  const modal = $('#confirm-modal');
+  if (modal) modal.hidden = true;
+  const resolve = confirmResolve;
+  confirmResolve = null;
+  resolve?.(accepted);
+}
+
+function askConfirm(title, message, okLabel = '削除する') {
+  stopRecording();
+  const modal = $('#confirm-modal');
+  if (!modal) return Promise.resolve(true);
+  if (confirmResolve) closeConfirmModal(false);
+  $('#confirm-title').textContent = title;
+  $('#confirm-message').textContent = message;
+  $('#confirm-ok').textContent = okLabel;
+  modal.hidden = false;
+  $('#confirm-cancel')?.focus();
+  return new Promise(resolve => {
+    confirmResolve = resolve;
+  });
+}
+
 async function deleteCurrentProfile() {
   if (isCommonProfile()) return;
   const cur = profile();
   if (!cur) return;
+  const ok = await askConfirm(
+    'プロファイルの削除',
+    `プロファイル「${cur.name}」を削除しますか？このアプリ専用の割り当ては元に戻せません。`,
+  );
+  if (!ok) return;
   const nextList = profiles().filter(p => p.id !== cur.id);
   try {
     state.config = await backend.setProfiles(nextList);
@@ -1642,6 +1672,9 @@ async function main() {
   $('#rename-ok')?.addEventListener('click', submitRename);
   $('#rename-input')?.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) submitRename(); });
   $('#rename-modal')?.addEventListener('click', e => { if (e.target.id === 'rename-modal') showRenameModal(null); });
+  $('#confirm-cancel')?.addEventListener('click', () => closeConfirmModal(false));
+  $('#confirm-ok')?.addEventListener('click', () => closeConfirmModal(true));
+  $('#confirm-modal')?.addEventListener('click', e => { if (e.target.id === 'confirm-modal') closeConfirmModal(false); });
 
   openDeviceMenuFor = (anchor, inst) => {
     const canDelete = instances().length > 1;
@@ -1653,6 +1686,11 @@ async function main() {
         disabled: !canDelete,
         action: async () => {
           stopRecording();
+          const ok = await askConfirm(
+            '機器の削除',
+            `機器「${inst.name}」を削除しますか？`,
+          );
+          if (!ok) return;
           const nextList = instances().filter(i => i.id !== inst.id);
           try {
             state.config = await backend.setDevices(nextList);
@@ -1846,6 +1884,8 @@ async function main() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !state.recording && !isImeKey(e)) {
       closeMenu();
+      const cModal = $('#confirm-modal');
+      if (cModal && !cModal.hidden) { closeConfirmModal(false); return; }
       const rModal = $('#rename-modal');
       if (rModal && !rModal.hidden) { showRenameModal(null); return; }
       const sModal = $('#settings-modal');
