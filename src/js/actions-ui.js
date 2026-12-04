@@ -603,17 +603,17 @@ function textEditor(action, commit, ctx, inSequence) {
   };
 
   const exampleSpans = [];
-  for (const item of TEXT_TOKEN_PRESETS) {
+  TEXT_TOKEN_PRESETS.forEach((item, i) => {
     const opt = el('button', 'text-token-option');
     opt.type = 'button';
     opt.title = item.token;
-    const label = el('span', 'text-token-label', item.label);
+    const label = el('span', 'text-token-label', `${i + 1}. ${item.label}`);
     const example = el('span', 'text-token-example', '');
     exampleSpans.push([example, item.token]);
     opt.append(label, example);
     opt.addEventListener('click', () => insertToken(item.token));
     menu.append(opt);
-  }
+  });
 
   const partsRow = el('div', 'text-token-parts');
   for (const part of TEXT_TOKEN_PARTS) {
@@ -659,7 +659,7 @@ function textEditor(action, commit, ctx, inSequence) {
     area,
     insertWrap,
     preview,
-    el('p', 'hint-small', '指定の文字列を入力します。「+ 現在の日時を入力」から実行時の日付や時刻も入れられます。'),
+    el('p', 'hint-small', '指定の文字列を入力します。'),
   ];
 }
 

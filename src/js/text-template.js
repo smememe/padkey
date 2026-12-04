@@ -2,13 +2,13 @@
 // Keep token set in sync with `src-tauri/src/actions.rs::expand_text_template`.
 
 export const TEXT_TOKEN_PRESETS = [
-  { token: '{datetime}', label: '日時 (ファイル名向け)' },
+  { token: '{datetime}', label: '日時' },
   { token: '{date}', label: '日付' },
   { token: '{yy}{MM}{dd}', label: '日付 (6桁)' },
   { token: '{yyyy}{MM}{dd}', label: '日付 (8桁)' },
-  { token: '{yyyy}年{MM}月{dd}日({weekday})', label: '日付 (日本語・曜日)' },
-  { token: '{time}', label: '時刻 (ファイル名向け)' },
-  { token: '{HH}:{mm}', label: '時刻 (メモ向け)' },
+  { token: '{yyyy}年{MM}月{dd}日({weekday})', label: '日本語' },
+  { token: '{time}', label: '時刻 (-)' },
+  { token: '{HH}:{mm}', label: '時刻 (:)' },
 ];
 
 export const TEXT_TOKEN_PARTS = [
