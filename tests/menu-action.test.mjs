@@ -3,9 +3,11 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMMON_MENU_MESSAGE,
+  WINDOWS_MENU_MESSAGE,
   actionBody,
   availableActionTypes,
   availableStepTypes,
+  isMenuAllowed,
   typeChips,
 } from '../src/js/actions-ui.js';
 
@@ -138,5 +140,48 @@ describe('menu action profile restrictions', () => {
     assert.ok(texts.includes(COMMON_MENU_MESSAGE));
     assert.equal(walk(body, e => hasClass(e, 'menu-picker')).length, 0);
     assert.equal(walk(body, e => e.tag === 'button' && e.textContent === '試す').length, 0);
+  });
+
+  test('Windows hides menu action in both single and macro editors even for app-specific profiles', () => {
+    assert.equal(isMenuAllowed({ isCommonProfile: false, isMacos: true }), true);
+    assert.equal(isMenuAllowed({ isCommonProfile: true, isMacos: true }), false);
+    assert.equal(isMenuAllowed({ isCommonProfile: false, isMacos: false }), false);
+    assert.equal(isMenuAllowed({ isCommonProfile: true, isMacos: false }), false);
+
+    const winChips = typeChips(null, () => {}, null, {
+      allowMenu: isMenuAllowed({ isCommonProfile: false, isMacos: false }),
+    });
+    assert.ok(!walk(winChips, e => e.tag === 'button').some(b => b.textContent === 'メニュー'));
+
+    const seq = { type: 'sequence', steps: [{ type: 'key', key: 'KeyA', mods: [], hold: false }] };
+    const winSeqBody = actionBody(seq, {
+      isCommonProfile: false,
+      isMacos: false,
+      profileApp: 'Notepad',
+      profileAppLabel: 'メモ帳',
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: { tryAction: async () => {} },
+      recording: { get: () => null, set: () => {} },
+    });
+    const winOpts = walk(winSeqBody, e => e.tag === 'option').map(o => o.value);
+    assert.ok(!winOpts.includes('menu'));
+
+    const winMenuBody = actionBody({ type: 'menu', path: ['ファイル', '保存'] }, {
+      isCommonProfile: false,
+      isMacos: false,
+      profileApp: 'Notepad',
+      profileAppLabel: 'メモ帳',
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: {},
+      recording: { get: () => null, set: () => {} },
+    });
+    const winTexts = walk(winMenuBody, e => e.tag === 'p').map(p => p.textContent);
+    assert.ok(winTexts.includes(WINDOWS_MENU_MESSAGE));
+    assert.equal(walk(winMenuBody, e => hasClass(e, 'menu-picker')).length, 0);
+    assert.equal(walk(winMenuBody, e => e.tag === 'button' && e.textContent === '試す').length, 0);
   });
 });

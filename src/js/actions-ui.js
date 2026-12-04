@@ -10,6 +10,7 @@ import {
 } from './text-template.js';
 
 export const COMMON_MENU_MESSAGE = 'メニューはアプリ別プロファイルで設定してください';
+export const WINDOWS_MENU_MESSAGE = 'Windows ではメニューのアクションは使えません。ショートカットのアクションを使ってください';
 
 export const ACTION_TYPES = [
   { id: 'key', name: 'ショートカット' },
@@ -20,6 +21,11 @@ export const ACTION_TYPES = [
   { id: 'sequence', name: 'マクロ' },
 ];
 const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
+
+/** Whether menu actions can be added in the current OS and profile (macOS app-specific profiles only). */
+export function isMenuAllowed({ isCommonProfile = false, isMacos = true } = {}) {
+  return Boolean(isMacos) && !isCommonProfile;
+}
 
 /** Action types selectable in the given profile (menu actions are only for app-specific profiles). */
 export function availableActionTypes({ allowMenu = true } = {}) {
@@ -242,8 +248,9 @@ function tryButton(action, ctx) {
 }
 
 function menuEditor(action, commit, ctx, inSequence) {
-  if (ctx.isCommonProfile) {
-    const out = [el('p', 'menu-picker-status error', COMMON_MENU_MESSAGE)];
+  if (ctx.isMacos === false || ctx.isCommonProfile) {
+    const msg = ctx.isMacos === false ? WINDOWS_MENU_MESSAGE : COMMON_MENU_MESSAGE;
+    const out = [el('p', 'menu-picker-status error', msg)];
     if (action.path.length > 0) {
       out.push(el('p', 'hint-small', `設定済み: ${action.path.join(' ▸ ')}`));
     }
@@ -671,7 +678,9 @@ function sequenceEditor(action, commit, ctx) {
     next[i] = step;
     commit({ ...action, steps: next });
   };
-  const stepTypes = availableStepTypes({ allowMenu: !ctx.isCommonProfile });
+  const stepTypes = availableStepTypes({
+    allowMenu: isMenuAllowed({ isCommonProfile: !!ctx.isCommonProfile, isMacos: ctx.isMacos !== false }),
+  });
   steps.forEach((step, i) => {
     const li = el('li', 'step');
     const head = el('div', 'step-head');

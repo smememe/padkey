@@ -1594,10 +1594,10 @@ async fn try_action(
     profile_app: Option<String>,
 ) -> Result<(), String> {
     config::validate_action(&action, false)?;
-    let ctx = actions::RunContext {
-        is_common: is_common.unwrap_or(false),
-        try_app: profile_app.filter(|s| !s.trim().is_empty()),
-    };
+    let ctx = actions::RunContext::for_current_os(
+        is_common.unwrap_or(false),
+        profile_app.filter(|s| !s.trim().is_empty()),
+    );
     tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
         actions::run_with_context(&action, &ctx)
