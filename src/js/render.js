@@ -106,7 +106,8 @@ export function renderLayout(layout, assigned) {
       if (typeof raw === 'object' && raw?.longNoAction) g.classList.add('long-no-action');
       const cx = c.x + c.w / 2;
       const big = c.kind === 'pad';
-      const hasLong = Boolean(long || longIcon);
+      const hasValidLongIcon = Boolean(longIcon && Object.hasOwn(ICONS, longIcon));
+      const hasLong = Boolean(long || hasValidLongIcon);
 
       if (hasLong) {
         g.classList.add('assigned', 'has-long');
@@ -164,7 +165,6 @@ export function renderLayout(layout, assigned) {
 
         // Lower half (long press): stack vertically when halfH >= 36 (pads and tall keys);
         // place icon and truncated title side-by-side on shorter buttons so nothing overflows.
-        const hasValidLongIcon = Boolean(longIcon && Object.hasOwn(ICONS, longIcon));
         if (hasValidLongIcon) {
           if (halfH >= 36) {
             const lIconSize = Math.max(6, Math.min(c.h * 0.23, big ? 17 : 11));

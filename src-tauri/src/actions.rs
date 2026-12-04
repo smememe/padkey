@@ -387,4 +387,49 @@ mod tests {
         let err = run_with_context(&seq, &win_app_ctx).unwrap_err();
         assert!(err.contains(WINDOWS_MENU_ERROR), "unexpected error: {err}");
     }
+
+    #[test]
+    fn inherited_common_menu_is_rejected_even_when_app_profile_is_active() {
+        use crate::config::{Binding, COMMON_PROFILE, Config, Profile};
+        use std::collections::BTreeMap;
+
+        let mut cfg = Config::default();
+        let menu = Action::Menu {
+            path: vec!["ファイル".into(), "保存".into()],
+        };
+        let seq = Action::Sequence {
+            steps: vec![Action::Wait { ms: 0 }, menu.clone()],
+        };
+        cfg.profile_mut(COMMON_PROFILE).unwrap().bindings.insert(
+            "fm1/btn.FX".into(),
+            Binding {
+                press: Some(menu),
+                long_press: Some(seq),
+                ..Binding::default()
+            },
+        );
+        cfg.profiles.push(Profile {
+            id: "app:csp".into(),
+            name: "CLIP STUDIO PAINT".into(),
+            app: Some("CLIP STUDIO PAINT".into()),
+            bindings: BTreeMap::new(),
+        });
+
+        let (binding, from_common) = cfg
+            .effective_binding_with_source("app:csp", "fm1/btn.FX")
+            .expect("inherited binding should resolve");
+        assert!(from_common);
+
+        let ctx = RunContext {
+            is_common: from_common,
+            is_windows: false,
+            try_app: None,
+        };
+        assert_eq!(
+            run_with_context(binding.press.as_ref().unwrap(), &ctx).unwrap_err(),
+            COMMON_MENU_ERROR
+        );
+        let err = run_with_context(binding.long_press.as_ref().unwrap(), &ctx).unwrap_err();
+        assert!(err.contains(COMMON_MENU_ERROR), "unexpected error: {err}");
+    }
 }

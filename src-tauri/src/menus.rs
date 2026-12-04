@@ -800,10 +800,10 @@ mod imp {
         url
     }
 
-    /// Finds a running `NSRunningApplication` whose `localizedName` matches `app_name` (case-insensitive).
-    /// Must be called inside an active autorelease pool.
+    /// Finds a running regular (`NSApplicationActivationPolicyRegular`) `NSRunningApplication`
+    /// matching `app_name` (via `normalize_app_id`). Must be called inside an active autorelease pool.
     unsafe fn nsworkspace_find_running_app(app_name: &str) -> *mut c_void {
-        let target = app_name.trim();
+        let target = crate::config::normalize_app_id(app_name);
         if target.is_empty() {
             return std::ptr::null_mut();
         }
@@ -814,6 +814,8 @@ mod imp {
         let msg_at: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void =
             unsafe { std::mem::transmute(objc_msgSend as *const ()) };
         let msg_bool: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+        let msg_isize: unsafe extern "C" fn(*mut c_void, *mut c_void) -> isize =
             unsafe { std::mem::transmute(objc_msgSend as *const ()) };
 
         let ws_cls = unsafe { cls(c"NSWorkspace") };
@@ -831,11 +833,16 @@ mod imp {
         let count = unsafe { msg_count(apps, sel(c"count")) };
         let sel_at = unsafe { sel(c"objectAtIndex:") };
         let sel_terminated = unsafe { sel(c"isTerminated") };
+        let sel_policy = unsafe { sel(c"activationPolicy") };
         let sel_name = unsafe { sel(c"localizedName") };
 
+        // NSApplicationActivationPolicyRegular == 0 (skip Accessory / Prohibited helpers).
         for i in 0..count {
             let app = unsafe { msg_at(apps, sel_at, i) };
-            if app.is_null() || unsafe { msg_bool(app, sel_terminated) } {
+            if app.is_null()
+                || unsafe { msg_bool(app, sel_terminated) }
+                || unsafe { msg_isize(app, sel_policy) } != 0
+            {
                 continue;
             }
             let ns_name = unsafe { msg0(app, sel_name) };
@@ -843,7 +850,7 @@ mod imp {
                 continue;
             }
             let name = unsafe { CFString::wrap_under_get_rule(ns_name as CFStringRef) }.to_string();
-            if name.trim().eq_ignore_ascii_case(target) {
+            if crate::config::normalize_app_id(&name) == target {
                 return app;
             }
         }
@@ -1734,7 +1741,7 @@ mod imp {
     }
 
     fn find_running_window_for_app(app_name: &str) -> Option<HWND> {
-        let target = app_name.trim().to_lowercase();
+        let target = crate::config::normalize_app_id(app_name);
         if target.is_empty() {
             return None;
         }
@@ -1756,7 +1763,7 @@ mod imp {
                 return BOOL(1);
             }
             if let Some(name) = app_name_for_pid(pid)
-                && name.to_lowercase() == ctx.target
+                && crate::config::normalize_app_id(&name) == ctx.target
             {
                 ctx.found = Some(hwnd);
                 return BOOL(0);
@@ -2354,11 +2361,11 @@ pub use imp::{activate_app, app_icon, app_menus, is_app_running, running_apps};
 
 /// Checks the current frontmost application directly (without the 150 ms cache).
 pub fn is_frontmost_app(app_name: &str) -> bool {
-    let target = app_name.trim();
+    let target = crate::config::normalize_app_id(app_name);
     if target.is_empty() {
         return false;
     }
-    imp::query_frontmost_app().is_some_and(|cur| cur.trim().eq_ignore_ascii_case(target))
+    imp::query_frontmost_app().is_some_and(|cur| crate::config::normalize_app_id(&cur) == target)
 }
 
 #[cfg(target_os = "windows")]

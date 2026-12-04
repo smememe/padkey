@@ -225,11 +225,11 @@ function displayText(key) {
   const inherited = isInherited(key);
   // A title without an action is still shown, greyed out, so the owner sees it does nothing yet.
   const tap = b.press ? (b.label || actionText(b.press)) : (b.label || null);
-  const tapNoAction = !b.press && Boolean(b.label || b.icon);
-  const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : (b.longLabel || null);
-  const longNoAction = !b.longPress && Boolean(b.longLabel || b.longIcon);
   const icon = b.icon || null;
-  const longIcon = b.longIcon || null;
+  const tapNoAction = !b.press && Boolean(b.label || icon);
+  const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : (b.longLabel || null);
+  const longIcon = b.longIcon && Object.hasOwn(ICONS, b.longIcon) ? b.longIcon : null;
+  const longNoAction = !b.longPress && Boolean(b.longLabel || longIcon);
   if (!tap && !long && !icon && !longIcon) return null;
   if (!long && !longIcon && !inherited && !icon && !tapNoAction) return tap;
   return { tap, long, inherited, icon, longIcon, tapNoAction, longNoAction };
@@ -985,6 +985,7 @@ function slotEditor(key, n, isKnob) {
     action: b.press,
     allowHold: !isKnob && !b.longPress,
     holdNote: b.longPress ? '長押しを設定しているので、押し続ける設定は使えません' : null,
+    inherited,
     onChange: a => save(key, { ...b, press: a ?? undefined }),
   }));
 
@@ -1008,10 +1009,15 @@ function slotEditor(key, n, isKnob) {
     fold.addEventListener('toggle', () => {
       if (fold.open) state.openLong.add(key); else state.openLong.delete(key);
     });
+    const longDisabled = !!b.press?.hold;
     const longRow = document.createElement('div');
-    longRow.className = 'title-row';
-    longRow.append(titleField(b.longLabel, v => save(key, { ...b, longLabel: v })));
+    longRow.className = 'title-row' + (longDisabled ? ' is-disabled' : '');
+    const longTitle = titleField(b.longLabel, v => save(key, { ...b, longLabel: v }));
+    const longTitleInput = longTitle.querySelector('input');
+    if (longTitleInput) longTitleInput.disabled = longDisabled;
+    longRow.append(longTitle);
     const { button: longIconBtn, picker: longIconPicker } = iconPicker(b.longIcon, v => save(key, { ...b, longIcon: v }));
+    longIconBtn.disabled = longDisabled;
     longRow.append(longIconBtn);
     fold.append(longRow, longIconPicker);
     const editor = actionEditor({
@@ -1019,7 +1025,8 @@ function slotEditor(key, n, isKnob) {
       title: null,
       action: b.longPress,
       allowHold: false,
-      disabled: b.press?.hold ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
+      disabled: longDisabled ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
+      inherited,
       onChange: a => save(key, { ...b, longPress: a ?? undefined }),
     });
     fold.append(editor);
@@ -1109,7 +1116,7 @@ function titleField(value, onSave) {
 }
 
 /** One action slot: type chips (with a clear button once a type is chosen) and the editor of that type. */
-function actionEditor({ key, which, title, action, allowHold, holdNote, disabled, onChange }) {
+function actionEditor({ key, which, title, action, allowHold, holdNote, disabled, inherited = false, onChange }) {
   const wrap = document.createElement('div');
   wrap.className = 'action' + (disabled ? ' is-disabled' : '');
   if (title) {
@@ -1153,6 +1160,7 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
     backend,
     isMacos: state.isMacos,
     isCommonProfile: isCommon,
+    isInheritedFromCommon: inherited,
     profileApp: isCommon ? null : (curProf.app || curProf.name),
     profileAppLabel: isCommon ? null : curProf.name,
     preferredApp: isCommon ? null : (curProf.app || curProf.name),

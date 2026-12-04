@@ -8,6 +8,7 @@ import {
   availableActionTypes,
   availableStepTypes,
   isMenuAllowed,
+  normalizeAppId,
   typeChips,
 } from '../src/js/actions-ui.js';
 
@@ -183,5 +184,72 @@ describe('menu action profile restrictions', () => {
     assert.ok(winTexts.includes(WINDOWS_MENU_MESSAGE));
     assert.equal(walk(winMenuBody, e => hasClass(e, 'menu-picker')).length, 0);
     assert.equal(walk(winMenuBody, e => e.tag === 'button' && e.textContent === '試す').length, 0);
+  });
+
+  test('disables Try button for menu actions inherited from common profile', () => {
+    const baseCtx = {
+      isCommonProfile: false,
+      isInheritedFromCommon: true,
+      isMacos: true,
+      profileApp: 'CLIP STUDIO PAINT',
+      profileAppLabel: 'CLIP STUDIO PAINT',
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: { tryAction: async () => {} },
+      recording: { get: () => null, set: () => {} },
+    };
+
+    const menuBody = actionBody({ type: 'menu', path: ['ファイル', '保存'] }, baseCtx);
+    const menuTry = walk(menuBody, e => e.tag === 'button' && e.textContent === '試す')[0];
+    assert.ok(menuTry);
+    assert.equal(menuTry.disabled, true);
+    assert.equal(menuTry.title, COMMON_MENU_MESSAGE);
+
+    const seqBody = actionBody({
+      type: 'sequence',
+      steps: [{ type: 'wait', ms: 100 }, { type: 'menu', path: ['ファイル', '保存'] }],
+    }, baseCtx);
+    const seqTry = walk(seqBody, e => e.tag === 'button' && e.textContent === '試す')[0];
+    assert.ok(seqTry);
+    assert.equal(seqTry.disabled, true);
+    assert.equal(seqTry.title, COMMON_MENU_MESSAGE);
+
+    // Non-menu sequence inherited from common remains enabled.
+    const keySeqBody = actionBody({
+      type: 'sequence',
+      steps: [{ type: 'key', key: 'KeyS', mods: ['cmd'], hold: false }],
+    }, baseCtx);
+    const keySeqTry = walk(keySeqBody, e => e.tag === 'button' && e.textContent === '試す')[0];
+    assert.ok(keySeqTry);
+    assert.equal(keySeqTry.disabled, false);
+  });
+
+  test('normalizeAppId matches config.rs rules and resolves running app with path or extension', async () => {
+    assert.equal(normalizeAppId('/Applications/CLIP STUDIO.app/'), 'clip studio');
+    assert.equal(normalizeAppId('C:\\Program Files\\Photoshop.EXE'), 'photoshop');
+    assert.equal(normalizeAppId('  Safari.app  '), 'safari');
+
+    let calledPid = null;
+    actionBody({ type: 'menu', path: [] }, {
+      isCommonProfile: false,
+      isMacos: true,
+      profileApp: '/Applications/Safari.app',
+      profileAppLabel: 'Safari',
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: {
+        runningApps: async () => [{ pid: 42, name: 'Safari', label: 'Safari', icon: null }],
+        appMenus: async pid => {
+          calledPid = pid;
+          return [{ title: 'ファイル', enabled: true, children: [{ title: '新規', enabled: true, children: [] }] }];
+        },
+        tryAction: async () => {},
+      },
+      recording: { get: () => null, set: () => {} },
+    });
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(calledPid, 42);
   });
 });
