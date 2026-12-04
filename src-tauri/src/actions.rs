@@ -53,7 +53,10 @@ pub fn run(action: &Action) -> Result<(), String> {
             clicks,
             restore,
         } => sender::click(*x, *y, *button, *clicks, *restore),
-        Action::Text { text } => sender::type_text(text),
+        Action::Text { text } => {
+            let expanded = expand_text_template(text, local_now());
+            sender::type_text(&expanded)
+        }
         Action::Open { target } => sender::open_target(target),
         Action::Wait { ms } => {
             thread::sleep(Duration::from_millis(*ms as u64));
@@ -68,5 +71,216 @@ pub fn run(action: &Action) -> Result<(), String> {
             }
             Ok(())
         }
+    }
+}
+
+/// Broken-down local wall-clock timestamp used for dynamic text placeholders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDateTime {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    /// 0 = Sunday .. 6 = Saturday.
+    pub weekday: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+}
+
+#[cfg(unix)]
+pub fn local_now() -> LocalDateTime {
+    // POSIX `struct tm` begins with 9 `c_int` fields; trailing padding covers BSD/macOS
+    // extensions (`tm_gmtoff`, `tm_zone`) so `localtime_r` never writes out of bounds.
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        _extra: [usize; 4],
+    }
+    unsafe extern "C" {
+        fn time(tloc: *mut i64) -> i64;
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+    }
+    unsafe {
+        let mut secs: i64 = 0;
+        time(&mut secs);
+        let mut tm = std::mem::zeroed::<Tm>();
+        if !localtime_r(&secs, &mut tm).is_null() {
+            return LocalDateTime {
+                year: tm.tm_year + 1900,
+                month: (tm.tm_mon + 1).max(1) as u32,
+                day: tm.tm_mday.max(1) as u32,
+                weekday: tm.tm_wday.clamp(0, 6) as u32,
+                hour: tm.tm_hour.max(0) as u32,
+                minute: tm.tm_min.max(0) as u32,
+                second: tm.tm_sec.max(0) as u32,
+            };
+        }
+    }
+    LocalDateTime {
+        year: 1970,
+        month: 1,
+        day: 1,
+        weekday: 4,
+        hour: 0,
+        minute: 0,
+        second: 0,
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn local_now() -> LocalDateTime {
+    #[repr(C)]
+    struct SystemTimeWin {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+    }
+    let mut st = SystemTimeWin {
+        year: 1970,
+        month: 1,
+        day_of_week: 0,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        milliseconds: 0,
+    };
+    unsafe {
+        GetLocalTime(&mut st);
+    }
+    LocalDateTime {
+        year: st.year as i32,
+        month: st.month as u32,
+        day: st.day as u32,
+        weekday: (st.day_of_week as u32).min(6),
+        hour: st.hour as u32,
+        minute: st.minute as u32,
+        second: st.second as u32,
+    }
+}
+
+/// Expands `{datetime}`, `{date}`, `{time}`, `{yyyy}`, `{yy}`, `{MM}`, `{dd}`, `{weekday}`,
+/// `{HH}`, `{mm}`, `{ss}` in a single pass. Unknown `{...}` sequences are kept as-is.
+pub fn expand_text_template(template: &str, now: LocalDateTime) -> String {
+    const WEEKDAYS_JA: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
+    if !template.contains('{') {
+        return template.to_string();
+    }
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let token = &after_open[..close];
+        // If another '{' appears before '}', emit up to that '{' literally so "{{datetime}}"
+        // still expands the inner "{datetime}".
+        if let Some(nested) = token.find('{') {
+            out.push_str(&rest[open..open + 1 + nested]);
+            rest = &rest[open + 1 + nested..];
+            continue;
+        }
+        let replaced = match token {
+            "datetime" => Some(format!(
+                "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+                now.year, now.month, now.day, now.hour, now.minute, now.second
+            )),
+            "date" => Some(format!("{:04}-{:02}-{:02}", now.year, now.month, now.day)),
+            "time" => Some(format!("{:02}-{:02}-{:02}", now.hour, now.minute, now.second)),
+            "yyyy" => Some(format!("{:04}", now.year)),
+            "yy" => Some(format!("{:02}", now.year.rem_euclid(100))),
+            "MM" => Some(format!("{:02}", now.month)),
+            "dd" => Some(format!("{:02}", now.day)),
+            "weekday" => Some(WEEKDAYS_JA[(now.weekday as usize) % 7].to_string()),
+            "HH" => Some(format!("{:02}", now.hour)),
+            "mm" => Some(format!("{:02}", now.minute)),
+            "ss" => Some(format!("{:02}", now.second)),
+            _ => None,
+        };
+        match replaced {
+            Some(val) => out.push_str(&val),
+            None => {
+                out.push('{');
+                out.push_str(token);
+                out.push('}');
+            }
+        }
+        rest = &after_open[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expands_datetime_tokens_and_preserves_unknown_braces() {
+        let now = LocalDateTime {
+            year: 2026,
+            month: 12,
+            day: 4,
+            weekday: 5, // Friday
+            hour: 19,
+            minute: 5,
+            second: 9,
+        };
+        assert_eq!(
+            expand_text_template("{datetime}.psd", now),
+            "2026-12-04_19-05-09.psd"
+        );
+        assert_eq!(
+            expand_text_template("{date} / {time}", now),
+            "2026-12-04 / 19-05-09"
+        );
+        assert_eq!(
+            expand_text_template("{yy}{MM}{dd}_{yyyy}年{MM}月{dd}日({weekday}) {HH}:{mm}", now),
+            "261204_2026年12月04日(金) 19:05"
+        );
+        assert_eq!(
+            expand_text_template("sketch_{yyyy}{MM}{dd}_{HH}{mm}{ss}", now),
+            "sketch_20261204_190509"
+        );
+        assert_eq!(
+            expand_text_template("plain text {unknown} {unclosed", now),
+            "plain text {unknown} {unclosed"
+        );
+        assert_eq!(
+            expand_text_template("{{{date}}}", now),
+            "{{2026-12-04}}"
+        );
+    }
+
+    #[test]
+    fn local_now_returns_sane_calendar_values() {
+        let now = local_now();
+        assert!(now.year >= 2024);
+        assert!((1..=12).contains(&now.month));
+        assert!((1..=31).contains(&now.day));
+        assert!(now.weekday <= 6);
+        assert!(now.hour <= 23);
+        assert!(now.minute <= 59);
+        assert!(now.second <= 60);
     }
 }
