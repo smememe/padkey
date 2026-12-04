@@ -965,22 +965,6 @@ function slotEditor(key, n, isKnob) {
     note.className = 'inherited-banner';
     note.textContent = '共通プロファイルにて設定あり。変更するとこのアプリ専用の設定が適用されます。';
     card.append(note);
-  } else if (!isCommonProfile() && own && commonBindingOf(key)) {
-    const row = document.createElement('div');
-    row.className = 'override-banner';
-    const txt = document.createElement('span');
-    txt.textContent = 'このアプリ専用の設定';
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-text small-btn override-reset';
-    resetBtn.textContent = '共通に戻す';
-    resetBtn.addEventListener('click', () => {
-      stopRecording();
-      for (const w of ['press', 'longPress']) state.drafts.delete(`${key}|${w}`);
-      save(key, {});
-    });
-    row.append(txt, resetBtn);
-    card.append(row);
   }
 
   if (isKnob) {

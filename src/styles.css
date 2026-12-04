@@ -270,8 +270,6 @@ body.list-open .appbar-lead { width: 16px; }
 .slot { position: relative; }
 .slot.is-inherited { border: 1px dashed var(--md-outline-variant); }
 .inherited-banner { margin-bottom: 10px; padding: 6px 10px; border-radius: 6px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); font-size: 12px; line-height: 16px; }
-.override-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 4px 10px; border-radius: 6px; background: rgba(208, 188, 255, .1); color: var(--md-primary); font-size: 12px; }
-.override-reset { flex: none; height: 26px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 .knob-swap { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 2px solid var(--md-outline-variant); border-radius: 50%; background: var(--md-surface-container-high); color: var(--g-knob); }
 .knob-swap svg { fill: currentColor; }
 .knob-swap:hover:not(:disabled) { border-color: var(--g-knob); }
