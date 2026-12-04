@@ -250,11 +250,27 @@ function openMenu(anchor, items) {
     b.addEventListener('click', () => { closeMenu(); it.action?.(); });
     return b;
   }));
-  const r = anchor.getBoundingClientRect();
-  menu.style.left = `${r.left}px`;
-  menu.style.top = `${r.bottom + 4}px`;
   menu.dataset.anchor = anchor.id;
   menu.hidden = false;
+  placeMenu(menu, anchor.getBoundingClientRect());
+}
+
+/** Keeps the menu inside the window: opens upward when there is more room above, scrolls when still too tall. */
+function placeMenu(menu, r) {
+  const MARGIN = 8;
+  const GAP = 4;
+  menu.style.maxHeight = '';
+  menu.scrollTop = 0;
+  const below = window.innerHeight - r.bottom - GAP - MARGIN;
+  const above = r.top - GAP - MARGIN;
+  const natural = menu.scrollHeight;
+  const up = natural > below && above > below;
+  const room = Math.max(up ? above : below, 0);
+  menu.style.maxHeight = `${room}px`;
+  const height = Math.min(natural, room);
+  menu.style.top = `${up ? r.top - GAP - height : r.bottom + GAP}px`;
+  const left = Math.min(r.left, window.innerWidth - menu.offsetWidth - MARGIN);
+  menu.style.left = `${Math.max(left, MARGIN)}px`;
 }
 
 function closeMenu() {
@@ -557,12 +573,9 @@ function openControlContextMenu(x, y, inst, ctrl) {
   ];
   const menu = $('#menu');
   menu.hidden = true;
-  const dummyAnchor = { id: `ctx-${ctrl.id}`, getBoundingClientRect: () => ({ left: x, bottom: y - 4 }) };
+  // A zero-size anchor at the pointer; openMenu keeps the menu inside the window (flips up, scrolls).
+  const dummyAnchor = { id: `ctx-${ctrl.id}`, getBoundingClientRect: () => ({ left: x, top: y - 4, bottom: y - 4 }) };
   openMenu(dummyAnchor, items);
-  // Keep menu inside viewport
-  const mr = menu.getBoundingClientRect();
-  if (mr.right > window.innerWidth - 8) menu.style.left = `${Math.max(8, window.innerWidth - mr.width - 8)}px`;
-  if (mr.bottom > window.innerHeight - 8) menu.style.top = `${Math.max(8, window.innerHeight - mr.height - 8)}px`;
 }
 
 // ---------- list of assignments (left column, opens and closes) ----------
