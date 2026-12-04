@@ -1548,6 +1548,11 @@ pub fn run() {
                 .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
             #[cfg(target_os = "windows")]
             init_diag_log(dir.join("padkey.log"));
+            // Match the dark UI: dark native title bar (and menu bar) on Windows.
+            #[cfg(target_os = "windows")]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_theme(Some(tauri::Theme::Dark));
+            }
             let (rt, problem) = Runtime::load(dir.join("config.json"));
             if let Some(p) = &problem {
                 eprintln!("PadKey: {p}");
