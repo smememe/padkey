@@ -1,7 +1,7 @@
 // Editors for one action: hotkey, menu item, mouse click, text, or a sequence of those with
 // waits. Pure DOM; the caller passes what it needs (saving, recording, the backend).
 
-import { MODIFIERS, shortcutText, recordShortcut } from './keys.js';
+import { MODIFIERS, modifierChipLabel, shortcutText, recordShortcut } from './keys.js';
 
 export const ACTION_TYPES = [
   { id: 'key', name: 'ショートカット' },
@@ -165,7 +165,7 @@ function keyEditor(action, commit, ctx, inSequence) {
     const chips = el('div', 'chips');
     for (const m of MODIFIERS) {
       const on = action.mods?.includes(m.id);
-      const chip = el('button', 'chip-filter' + (on ? ' on' : ''), `${m.symbol} ${m.name}`);
+      const chip = el('button', 'chip-filter' + (on ? ' on' : ''), modifierChipLabel(m));
       chip.addEventListener('click', () => {
         const mods = on ? action.mods.filter(x => x !== m.id) : [...(action.mods ?? []), m.id];
         commit({ ...action, mods });
