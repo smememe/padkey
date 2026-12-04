@@ -6,6 +6,12 @@
 #   - NSIS (makensis) via Homebrew (`brew install nsis`)
 set -euo pipefail
 
+# makensis 3.13 (Homebrew) aborts with std::bad_alloc when no UTF-8 locale is set.
+case "${LC_ALL:-${LANG:-}}" in
+  *UTF-8*|*utf8*) ;;
+  *) export LC_ALL="en_US.UTF-8" ;;
+esac
+
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 XWIN_DIR="${XWIN_DIR:-$HOME/.local/share/xwin}"
 TARGET="x86_64-pc-windows-msvc"
