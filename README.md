@@ -11,11 +11,11 @@ CLIP STUDIO PAINT や Photoshop で MIDI 機器を左手デバイスとして使
 
 <img src="docs/images/01_main.png" alt="FM-1 の割り当て画面" width="700">
 
+<img src="docs/images/05_smc.png" alt="SMC-PAD Pocket の割り当て画面" width="700">
+
 ## 対応機器
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)
 - M-VAVE SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
-
-<img src="docs/images/05_smc.png" alt="SMC-PAD Pocket の割り当て画面" width="700">
 
 PadKey は個人が趣味で作っているもので、M-VAVE および SINCO INTELLIGENT TECHNOLOGY CO., LTD. とは関係がありません。製品名は各権利者の商標または製品名です。
 
