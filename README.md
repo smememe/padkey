@@ -1,6 +1,6 @@
 # PadKey
 
-MIDI 機器のボタン・パッド・ノブ・鍵盤を、ショートカットやメニューの操作に変える Mac 用のアプリである。
+MIDI 機器のボタン・パッド・ノブ・鍵盤を、ショートカットやメニューの操作に変える Mac・Windows 用のアプリである。
 CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機器を使うために作った。
 
 - つないだ機器の図が画面に出る。押すと、図の上の部品が光る。
@@ -16,11 +16,12 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 ほかの機器には、今は対応していない。
 
 ## 動く環境
-- macOS 11 以上・Apple Silicon (M1 以降) の Mac。動作を確かめたのは macOS 26 である。
-- Intel の Mac は対象外である。
-- Windows 版は準備中である。
+- **Mac**: macOS 11 以上・Apple Silicon (M1 以降)。動作を確かめたのは macOS 26 である。Intel の Mac は対象外である。
+- **Windows**: Windows 10 / 11 (64 bit)。動作を確かめたのは Windows 11 (ARM64 環境での x64 動作) である。
 
 ## 入れ方
+
+### Mac
 1. BOOTH または [GitHub Releases](https://github.com/smememe/padkey/releases) から `.dmg` をダウンロードする。
 2. `.dmg` を開き、PadKey を「アプリケーション」フォルダへドラッグする。
 3. 初めて開くとき、「開けません」と出ることがある。Apple の公証を受けていないためである。
@@ -28,6 +29,12 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
    2. 下のほうに出る「"PadKey" は開けませんでした」の横の「このまま開く」を押す。
 4. 「アクセシビリティ」の許可を求められたら、「システム設定 > プライバシーとセキュリティ > アクセシビリティ」で PadKey をオンにする。
    - この許可がないと、キーやクリックをほかのアプリへ送れない。
+
+### Windows
+1. BOOTH または [GitHub Releases](https://github.com/smememe/padkey/releases) からインストーラー (`PadKey_..._x64-setup.exe`) をダウンロードする。
+2. インストーラーを開く。「Windows によって PC が保護されました」と出た場合は、「詳細情報」→「実行」を押す (コード署名をしていないためである)。
+3. 画面の案内に従ってインストールする (管理者権限は不要)。インストール後はスタートメニューから PadKey を開ける。
+4. 慣れた人向けに、GitHub Releases ではインストール不要のポータブル版 (`PadKey_..._x64-portable.zip`) も配っている。ただし、初めてウィンドウを閉じたときの常駐通知はインストーラー版でのみ表示される。
 
 ## 使い方
 1. MIDI 機器を USB でつなぐ。図が出る。
@@ -67,24 +74,34 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 - 速く回し続けると、送りきれなかった分があとから遅れて効くことがある。
 
 ## 設定ファイルの場所
-`~/Library/Application Support/com.smememe.padkey/config.json`
+- Mac: `~/Library/Application Support/com.smememe.padkey/config.json`
+- Windows: `%APPDATA%\com.smememe.padkey\config.json`
 
 ## 困ったとき
-- **修飾キー (⌘・⇧・⌥・⌃) が押されたままになった**: 押し続けの途中で PadKey が強制終了すると、起きることがある。キーボードでそのキーを一度押して離せば元に戻る。
-- **キーやクリックが送られない**: 「システム設定 > プライバシーとセキュリティ > アクセシビリティ」で PadKey がオンになっているか確かめる。版を上げたあとは、一度オフにしてからオンにし直す必要があることがある。
+- **修飾キー (Mac: ⌘・⇧・⌥・⌃ / Windows: Ctrl・Alt・Shift・Win) が押されたままになった**: 押し続けの途中で PadKey が強制終了すると、起きることがある。キーボードでそのキーを一度押して離せば元に戻る。
+- **キーやクリックが送られない (Mac)**: 「システム設定 > プライバシーとセキュリティ > アクセシビリティ」で PadKey がオンになっているか確かめる。版を上げたあとは、一度オフにしてからオンにし直す必要があることがある。
+- **ウィンドウを閉じたのに動いたままになる**: 右上の閉じるボタンで閉じると、メニューバーやシステムトレイに常駐して動き続ける。完全に終了するには、トレイのアイコンから「PadKey を終了」(Windows は右クリック)、または Mac は ⌘Q、Windows はメニュー「ファイル > 終了」を選ぶ。
 - **マウスが別の場所をクリックする**: 上の「マウスの位置について」を見て、位置を記録し直す。
 - **ノブの回数どおりに効かない**: 上の「ノブの回数について」を見る。
 - **機器が図に出ない**: USB を挿し直す。PadKey は 1 秒ごとに機器を探している。
 
 ## 消し方
-1. PadKey を終了する (メニューバーのアイコン > 終了)。
+
+### Mac
+1. PadKey を終了する (メニューバーのアイコン > PadKey を終了)。
 2. 「アプリケーション」フォルダの PadKey をゴミ箱に入れる。
 3. 設定も消すなら、Finder で「移動 > フォルダへ移動」に `~/Library/Application Support/com.smememe.padkey` を入れ、そのフォルダをゴミ箱に入れる。
 4. 「システム設定 > プライバシーとセキュリティ > アクセシビリティ」の一覧から PadKey を選び、「−」で外す。
 5. 「ログイン時に起動」をオンにしていた場合は、「システム設定 > 一般 > ログイン項目」に PadKey が残っていないか確かめる。
 
-## 不具合を知らせる
-メニュー「ヘルプ > 不具合を知らせる…」、または [GitHub Issues](https://github.com/smememe/padkey/issues) から知らせてほしい。
+### Windows
+1. PadKey を終了する (システムトレイのアイコンを右クリック > PadKey を終了)。
+2. 「設定 > アプリ > インストールされているアプリ」から PadKey を選び、アンインストールする。
+3. 設定も消すなら、エクスプローラーのアドレス欄に `%APPDATA%\com.smememe.padkey` と入れて開き、そのフォルダを削除する。
+4. 「ログイン時に起動」をオンにしていた場合は、アンインストール前にオフにしておくか、タスクマネージャーの「スタートアップ アプリ」に PadKey が残っていないか確かめる。
+
+## 不具合を報告する
+メニュー「ヘルプ > 不具合を報告…」、または [GitHub Issues](https://github.com/smememe/padkey/issues) から知らせてほしい。
 
 個人制作のアプリケーションのため、返信対応および修正はお約束できないこと何卒ご了承ください。
 
@@ -99,6 +116,7 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 npm install
 npm run dev
 npm test
+npm run build:win    # Mac から Windows 用インストーラーとポータブル ZIP をビルド
 ```
 構成と決まりは [AGENTS.md](AGENTS.md) にある。
 
