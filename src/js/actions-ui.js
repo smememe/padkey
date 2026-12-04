@@ -22,6 +22,23 @@ export const ACTION_TYPES = [
 ];
 const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
 
+/** Normalizes an application name or path to match `config.rs::normalize_app_id`. */
+export function normalizeAppId(raw) {
+  const trimmed = String(raw ?? '').trim().replace(/[/\\]+$/, '');
+  const base = (trimmed.split(/[/\\]/).pop() ?? trimmed).trim();
+  const stem = base.replace(/\.(app|exe)$/i, '');
+  return stem.trim().toLowerCase();
+}
+
+function actionHasMenu(action) {
+  if (!action) return false;
+  if (action.type === 'menu') return true;
+  if (action.type === 'sequence' && Array.isArray(action.steps)) {
+    return action.steps.some(s => s?.type === 'menu');
+  }
+  return false;
+}
+
 /** Whether menu actions can be added in the current OS and profile (macOS app-specific profiles only). */
 export function isMenuAllowed({ isCommonProfile = false, isMacos = true } = {}) {
   return Boolean(isMacos) && !isCommonProfile;
@@ -213,17 +230,20 @@ function keyEditor(action, commit, ctx, inSequence) {
 
 function tryButton(action, ctx) {
   const immediate = action.type === 'menu';
+  const inheritedCommonMenu = Boolean(ctx.isInheritedFromCommon) && actionHasMenu(action);
   const b = el('button', 'btn-text small-btn', '試す');
-  b.title = immediate
-    ? '対象アプリを前面に出して、このメニューを一度だけ実行します'
-    : '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
-  b.disabled = !isComplete(action);
+  b.title = inheritedCommonMenu
+    ? COMMON_MENU_MESSAGE
+    : immediate
+      ? '対象アプリを前面に出して、このメニューを一度だけ実行します'
+      : '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
+  b.disabled = !isComplete(action) || inheritedCommonMenu;
   const tryOpts = {
-    isCommon: !!ctx.isCommonProfile,
+    isCommon: Boolean(ctx.isCommonProfile || ctx.isInheritedFromCommon),
     profileApp: ctx.profileApp ?? null,
   };
   b.addEventListener('click', async () => {
-    if (countdownBusy) return;
+    if (countdownBusy || inheritedCommonMenu) return;
     countdownBusy = true;
     b.disabled = true;
     try {
@@ -240,7 +260,7 @@ function tryButton(action, ctx) {
     } catch (e) {
       ctx.toast(String(e));
     } finally {
-      b.disabled = !isComplete(action);
+      b.disabled = !isComplete(action) || inheritedCommonMenu;
       countdownBusy = false;
     }
   });
@@ -419,8 +439,8 @@ function menuEditor(action, commit, ctx, inSequence) {
       const apps = await ctx.backend.runningApps();
       if (seq !== loadSeq) return;
       const list = Array.isArray(apps) ? apps : [];
-      const lower = targetAppKey.toLowerCase();
-      const targetApp = list.find(a => a.name.trim().toLowerCase() === lower) ?? null;
+      const targetNorm = normalizeAppId(targetAppKey);
+      const targetApp = list.find(a => normalizeAppId(a.name) === targetNorm) ?? null;
       if (!targetApp) {
         if (ctx.backend?.appIcon) {
           const fallbackIcon = await ctx.backend.appIcon(targetAppKey).catch(() => null);

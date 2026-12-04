@@ -398,5 +398,13 @@ describe('render.js icon and label layout', () => {
     const unkText = findAssignTexts(gUnk).find(t => hasClass(t, 'long'));
     assert.ok(unkText);
     assert.equal(unkText.textContent, '鉛筆');
+
+    // Unknown longIcon alone (with no long label) must not split the control into has-long.
+    const svgOnlyUnk = renderLayout(makeLayout([
+      { id: 'btn.unkOnly', kind: 'button', label: 'B3', x: 20, y: 20, w: 49, h: 49 },
+    ]), () => ({ tap: 'ペン', long: null, longIcon: 'no-such-icon' }));
+    const gUnkOnly = findControl(svgOnlyUnk, 'btn.unkOnly');
+    assert.ok(!hasClass(gUnkOnly, 'has-long'));
+    assert.equal(gUnkOnly.children.filter(ch => hasClass(ch, 'split-line')).length, 0);
   });
 });

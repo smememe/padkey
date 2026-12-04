@@ -382,24 +382,36 @@ impl Config {
         })
     }
 
-    /// Resolves the effective binding for `key` when `active_profile_id` is in front:
-    /// if the app-specific profile defines a non-empty binding for `key`, replaces the control's
-    /// binding with it; otherwise falls back to the common profile (`common`).
-    pub fn effective_binding(&self, active_profile_id: &str, key: &str) -> Option<Binding> {
+    /// Resolves the effective binding for `key` when `active_profile_id` is in front, along with
+    /// whether the resolved binding comes from the common profile (`common`).
+    pub fn effective_binding_with_source(
+        &self,
+        active_profile_id: &str,
+        key: &str,
+    ) -> Option<(Binding, bool)> {
         let common = self
             .profile(COMMON_PROFILE)
             .and_then(|p| p.bindings.get(key));
         if active_profile_id == COMMON_PROFILE {
-            return common.cloned();
+            return common.cloned().map(|b| (b, true));
         }
         let specific = self
             .profile(active_profile_id)
             .and_then(|p| p.bindings.get(key));
         match (specific, common) {
-            (Some(s), _) if !s.is_empty() => Some(s.clone()),
-            (_, Some(c)) => Some(c.clone()),
+            (Some(s), _) if !s.is_empty() => Some((s.clone(), false)),
+            (_, Some(c)) => Some((c.clone(), true)),
             _ => None,
         }
+    }
+
+    /// Resolves the effective binding for `key` when `active_profile_id` is in front:
+    /// if the app-specific profile defines a non-empty binding for `key`, replaces the control's
+    /// binding with it; otherwise falls back to the common profile (`common`).
+    #[cfg(test)]
+    pub fn effective_binding(&self, active_profile_id: &str, key: &str) -> Option<Binding> {
+        self.effective_binding_with_source(active_profile_id, key)
+            .map(|(b, _)| b)
     }
 
     /// Checks everything a hand-edited or old file could get wrong. Returns a message for the user.
@@ -913,5 +925,60 @@ mod tests {
                 "{bad:?} should be rejected for long_icon"
             );
         }
+    }
+
+    #[test]
+    fn effective_binding_with_source_tracks_common_inheritance() {
+        let mut cfg = Config::default();
+        let common_binding = Binding {
+            label: Some("共通".into()),
+            press: Some(Action::Menu {
+                path: vec!["ファイル".into(), "保存".into()],
+            }),
+            ..Binding::default()
+        };
+        let app_binding = Binding {
+            label: Some("アプリ専用".into()),
+            press: Some(key("KeyS", false)),
+            ..Binding::default()
+        };
+        cfg.profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert("fm1/btn.FX".into(), common_binding.clone());
+        cfg.profile_mut(COMMON_PROFILE)
+            .unwrap()
+            .bindings
+            .insert("fm1/btn.HOME".into(), common_binding.clone());
+
+        let mut app_bindings = BTreeMap::new();
+        app_bindings.insert("fm1/btn.HOME".into(), app_binding.clone());
+        cfg.profiles.push(Profile {
+            id: "app:csp".into(),
+            name: "CLIP STUDIO PAINT".into(),
+            app: Some("CLIP STUDIO PAINT".into()),
+            bindings: app_bindings,
+        });
+
+        // Common profile -> from_common is true.
+        assert_eq!(
+            cfg.effective_binding_with_source(COMMON_PROFILE, "fm1/btn.FX"),
+            Some((common_binding.clone(), true))
+        );
+        // App profile inheriting from common -> from_common is true.
+        assert_eq!(
+            cfg.effective_binding_with_source("app:csp", "fm1/btn.FX"),
+            Some((common_binding, true))
+        );
+        // App profile overriding common -> from_common is false.
+        assert_eq!(
+            cfg.effective_binding_with_source("app:csp", "fm1/btn.HOME"),
+            Some((app_binding, false))
+        );
+        // Unassigned -> None.
+        assert_eq!(
+            cfg.effective_binding_with_source("app:csp", "fm1/btn.SEL"),
+            None
+        );
     }
 }
