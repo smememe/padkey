@@ -1338,7 +1338,13 @@ fn accessibility(prompt: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    // Must be the first plugin: a second launch only brings the running PadKey's window to the
+    // front and exits (two copies would fight over the MIDI ports and send every key twice).
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
+        .plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(tauri_plugin_notification::init());
     let app = builder
