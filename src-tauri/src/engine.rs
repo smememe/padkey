@@ -77,7 +77,10 @@ impl Engine {
                 self.held.insert(key.to_string(), a.clone());
                 (vec![Effect::Keys(key_down(a))], Some(Fired::HoldStart))
             }
-            Some(a) => (vec![run(a)], Some(Fired::Press)),
+            Some(a) => {
+                let n = if is_knob { b.repeat_count() } else { 1 };
+                (vec![run(a); n], Some(Fired::Press))
+            }
             None => (vec![], None),
         }
     }
@@ -329,6 +332,30 @@ mod tests {
             (vec![Effect::Run(menu)], Some(Fired::Press))
         );
         assert_eq!(e.release("k"), (vec![], None));
+    }
+
+    #[test]
+    fn knob_repeat_sends_the_action_n_times_buttons_once() {
+        let b = Binding {
+            press: Some(Action::Menu {
+                path: vec!["A".into()],
+            }),
+            repeat: Some(3),
+            ..Default::default()
+        };
+        let mut e = Engine::default();
+        assert_eq!(
+            e.press("fm1/knob.KNOB1:cw", Some(&b), true, Instant::now(), 300)
+                .0
+                .len(),
+            3
+        );
+        assert_eq!(
+            e.press("fm1/btn.X", Some(&b), false, Instant::now(), 300)
+                .0
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -259,6 +259,8 @@ body.list-open .appbar-lead { width: 16px; }
 .field { display: grid; gap: 4px; margin-bottom: 12px; }
 .field-label, .action-title { font-size: 11px; font-weight: 600; letter-spacing: .03em; color: var(--md-outline); user-select: none; }
 .field input { height: 38px; padding: 0 12px; border: 1px solid var(--md-outline); border-radius: 6px; background: var(--md-surface-container-lowest); color: var(--md-on-surface); font: inherit; }
+.repeat-field { grid-template-columns: auto 72px auto; align-items: center; justify-content: start; column-gap: 8px; }
+.repeat-field .repeat-unit { font-size: 13px; color: var(--md-on-surface); }
 .field input:hover { border-color: var(--md-on-surface-variant); }
 .field input:focus { outline: 2px solid var(--md-primary); outline-offset: -1px; border-color: transparent; }
 .action { display: grid; gap: 8px; }

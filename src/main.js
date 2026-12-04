@@ -918,6 +918,8 @@ function slotEditor(key, n, isKnob) {
     onChange: a => save(key, { ...b, press: a ?? undefined }),
   }));
 
+  if (isKnob) card.append(repeatField(b.repeat, v => save(key, { ...b, repeat: v })));
+
   if (!isKnob) {
     // Folded at first; open when a long press is set or being set, or the user opened it.
     const fold = document.createElement('details');
@@ -943,6 +945,22 @@ function slotEditor(key, n, isKnob) {
     card.append(fold);
   }
   return card;
+}
+
+/** Knobs: how many times one detent sends the action (1–10). `onSave` gets undefined for 1. */
+function repeatField(value, onSave) {
+  const row = document.createElement('label');
+  row.className = 'field repeat-field';
+  row.innerHTML = '<span class="field-label">1目盛りで</span><input type="number" min="1" max="10" step="1"><span class="repeat-unit">回</span>';
+  const input = row.querySelector('input');
+  input.value = String(value ?? 1);
+  input.addEventListener('change', () => {
+    const n = Math.min(10, Math.max(1, Math.round(Number(input.value)) || 1));
+    input.value = String(n);
+    onSave(n === 1 ? undefined : n);
+  });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  return row;
 }
 
 /** A "表示名" text field; `onSave` gets the trimmed text, or undefined when emptied. */
