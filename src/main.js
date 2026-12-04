@@ -918,7 +918,13 @@ function slotEditor(key, n, isKnob) {
     onChange: a => save(key, { ...b, press: a ?? undefined }),
   }));
 
-  if (isKnob) card.append(repeatField(b.repeat, v => save(key, { ...b, repeat: v })));
+  if (isKnob) {
+    card.append(repeatField(b.repeat, v => save(key, { ...b, repeat: v })));
+    const hint = document.createElement('div');
+    hint.className = 'repeat-hint';
+    hint.textContent = '回数は目安です。アプリによって一部取りこぼすことがあります。';
+    card.append(hint);
+  }
 
   if (!isKnob) {
     // Folded at first; open when a long press is set or being set, or the user opened it.
