@@ -153,7 +153,13 @@ fn scan_loop(
                         }
                     }
                 }
-                let infos: Vec<PortInfo> = found.into_iter().map(|(i, _)| i).collect();
+                // Only report ports that were actually opened, so a busy/exclusive port on Windows
+                // is not falsely shown as connected in the UI.
+                let infos: Vec<PortInfo> = found
+                    .into_iter()
+                    .filter(|(i, _)| connections.contains_key(&(i.id.clone(), i.name.clone())))
+                    .map(|(i, _)| i)
+                    .collect();
                 let changed = {
                     let mut current = state.ports.lock().expect("port list lock poisoned");
                     let changed = *current != infos;

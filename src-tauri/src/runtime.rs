@@ -28,6 +28,9 @@ pub struct Runtime {
     /// Active profile ID and whether the resolved binding came from `common`, recorded when each
     /// currently held / pending control was pressed.
     pressed_profiles: HashMap<String, (String, bool)>,
+    /// True when the initial `config.json` failed to load; prevents background writes (such as
+    /// `take_close_hint`) from silently overwriting a broken file before the user explicitly saves.
+    load_failed: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -53,6 +56,7 @@ impl Runtime {
             // A broken file is kept as it is (not overwritten) until the user changes something.
             Err(e) => (Config::default(), Some(e)),
         };
+        let load_failed = problem.is_some();
         let index = Index::new(layouts::built_in(), &config.devices);
         (
             Runtime {
@@ -62,6 +66,7 @@ impl Runtime {
                 engine: Engine::default(),
                 profile: COMMON_PROFILE.into(),
                 pressed_profiles: HashMap::new(),
+                load_failed,
             },
             problem,
         )
@@ -89,6 +94,7 @@ impl Runtime {
         config::save(&self.path, &next)?;
         self.config = next;
         self.index = Index::new(layouts::built_in(), &self.config.devices);
+        self.load_failed = false;
         Ok(())
     }
 
@@ -282,8 +288,6 @@ impl Shared {
             config::validate_binding(&key, b)?;
         }
         let mut rt = self.lock();
-        let released = rt.engine.release_all();
-        let held = rt.engine.held_modifiers();
         let mut next = rt.config.clone();
         let target_profile = profile.unwrap_or_else(|| COMMON_PROFILE.into());
         let bindings = &mut next
@@ -299,6 +303,8 @@ impl Shared {
             }
         }
         rt.commit(next)?;
+        let released = rt.release_all_keys();
+        let held = rt.engine.held_modifiers();
         let out = rt.config.clone();
         drop(rt);
         modtap::set_held(&held);
@@ -308,14 +314,14 @@ impl Shared {
 
     pub fn set_profiles(&self, profiles: Vec<Profile>) -> Result<Config, String> {
         let mut rt = self.lock();
-        let released = rt.engine.release_all();
         let mut next = rt.config.clone();
         next.profiles = profiles;
         next.validate()?;
-        if next.profile(&rt.profile).is_none() {
+        rt.commit(next)?;
+        if rt.config.profile(&rt.profile).is_none() {
             rt.profile = COMMON_PROFILE.into();
         }
-        rt.commit(next)?;
+        let released = rt.release_all_keys();
         let out = rt.config.clone();
         drop(rt);
         modtap::set_held(&[]);
@@ -325,10 +331,10 @@ impl Shared {
 
     pub fn set_devices(&self, devices: Vec<Instance>) -> Result<Config, String> {
         let mut rt = self.lock();
-        let released = rt.engine.release_all();
         let mut next = rt.config.clone();
         next.devices = devices;
         rt.commit(next)?;
+        let released = rt.release_all_keys();
         let out = rt.config.clone();
         drop(rt);
         modtap::set_held(&[]);
@@ -358,14 +364,7 @@ impl Shared {
     /// Marks the first-close notice as shown. Returns true only the first time (the caller shows it then).
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn take_close_hint(&self) -> Result<bool, String> {
-        let mut rt = self.lock();
-        if rt.config.close_hint_shown {
-            return Ok(false);
-        }
-        let mut next = rt.config.clone();
-        next.close_hint_shown = true;
-        rt.commit(next)?;
-        Ok(true)
+        self.lock().take_close_hint()
     }
 
     pub fn set_long_press_ms(&self, ms: u32) -> Result<Config, String> {
@@ -390,9 +389,19 @@ impl Shared {
 impl Runtime {
     pub fn replace_config(&mut self, next: Config) -> Result<Vec<KeyEvent>, String> {
         next.validate()?;
-        let released = self.engine.release_all();
         self.commit(next)?;
-        Ok(released)
+        Ok(self.release_all_keys())
+    }
+
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub fn take_close_hint(&mut self) -> Result<bool, String> {
+        if self.load_failed || self.config.close_hint_shown {
+            return Ok(false);
+        }
+        let mut next = self.config.clone();
+        next.close_hint_shown = true;
+        self.commit(next)?;
+        Ok(true)
     }
 
     pub fn release_all_keys(&mut self) -> Vec<KeyEvent> {
@@ -658,6 +667,62 @@ mod tests {
                 },
             ])]
         );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn take_close_hint_does_not_overwrite_corrupt_config_file() {
+        let dir =
+            std::env::temp_dir().join(format!("padkey-corrupt-hint-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let broken = "{ not valid json";
+        fs::write(&path, broken).unwrap();
+
+        let (mut rt, problem) = Runtime::load(path.clone());
+        assert!(problem.is_some());
+        assert!(rt.load_failed);
+        // Closing the window while in broken-config fallback must not overwrite the user's file.
+        assert_eq!(rt.take_close_hint(), Ok(false));
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn replace_config_failure_keeps_held_keys_intact() {
+        let dir = std::env::temp_dir().join(format!("padkey-hold-err-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let (mut rt, problem) = Runtime::load(path.clone());
+        assert!(problem.is_none());
+
+        let hold_binding = Binding {
+            press: Some(Action::Key {
+                key: "AltLeft".into(),
+                mods: vec![],
+                hold: true,
+            }),
+            ..Default::default()
+        };
+        let t0 = Instant::now();
+        rt.engine
+            .press("fm1/btn.FX", Some(&hold_binding), false, t0, 300);
+        assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
+
+        // An invalid config fails validation before releasing held keys.
+        let bad = Config {
+            version: 999,
+            ..Default::default()
+        };
+        assert!(rt.replace_config(bad).is_err());
+        assert_eq!(rt.engine.held_modifiers(), vec![Modifier::Alt]);
+
+        // A valid config succeeds and returns the key-up events.
+        let released = rt.replace_config(Config::default()).unwrap();
+        assert!(!released.is_empty());
+        assert!(rt.engine.held_modifiers().is_empty());
 
         fs::remove_dir_all(&dir).ok();
     }

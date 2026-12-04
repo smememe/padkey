@@ -1413,6 +1413,11 @@ function waitForTrust() {
   }, 1500);
 }
 
+function firstControlLabel(layout) {
+  const c = layout?.controls?.find(x => !x.inactive && x.kind !== 'knob');
+  return c?.label || '最初のボタン';
+}
+
 function renderBanner() {
   const b = $('#banner');
   if (state.swapMode) {
@@ -1426,7 +1431,7 @@ function renderBanner() {
   if (state.learning) {
     const layout = state.layouts[state.learning];
     b.hidden = false;
-    b.querySelector('.msg').textContent = `登録したい ${layout.name} の Pad 1 を押してください。`;
+    b.querySelector('.msg').textContent = `登録したい ${layout.name} の ${firstControlLabel(layout)} を押してください。`;
     b.querySelector('.act').hidden = true;
     return;
   }
@@ -1480,7 +1485,7 @@ async function onMidi(ev) {
       state.unmatched = null;
       try {
         state.config = await backend.setDevices([...instances(), inst]);
-        log(`${inst.name} を登録しました（Pad 1 = ノート ${m.note}）`, 'info');
+        log(`${inst.name} を登録しました（${firstControlLabel(layout)} = ノート ${m.note}）`, 'info');
       } catch (e) {
         toast(String(e));
       }
@@ -1566,7 +1571,11 @@ async function main() {
     state.shownId = lastDevice;
     state.userPicked = true;
   }
-  if (view.problem) toast(`設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`);
+  if (view.problem) {
+    const msg = `設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`;
+    toast(msg);
+    log(msg, 'error');
+  }
   await migrateOldDevices();
   state.trusted = await backend.accessibility(false);
   $('#perm-later')?.addEventListener('click', () => dismissPermissionModal());
@@ -1908,5 +1917,9 @@ async function main() {
 
 main().catch(e => {
   console.error(e);
-  log('起動できませんでした: ' + e.message, 'error');
+  const msg = '起動できませんでした: ' + (e?.message ?? String(e));
+  log(msg, 'error');
+  toast(msg);
+  const logbox = $('#logbox');
+  if (logbox) logbox.hidden = false;
 });
