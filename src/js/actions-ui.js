@@ -182,7 +182,7 @@ function keyEditor(action, commit, ctx, inSequence) {
   }
   if (has && !inSequence && ctx.allowHold) {
     const hold = el('label', 'check');
-    hold.innerHTML = '<input type="checkbox"><span>押している間だけ押し続ける</span>';
+    hold.innerHTML = '<input type="checkbox"><span>押している間ずっと押し続ける</span>';
     const cb = hold.querySelector('input');
     cb.checked = !!action.hold;
     cb.addEventListener('change', () => commit({ ...action, hold: cb.checked }));
