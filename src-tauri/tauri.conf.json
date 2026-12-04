@@ -24,8 +24,20 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Smeagol Kobayashi",
+    "copyright": "© 2026 Smeagol Kobayashi",
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Japanese", "English"],
+        "displayLanguageSelector": false
+      }
     },
     "targets": "all",
     "icon": [
