@@ -7,7 +7,7 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 - 図の部品をクリックして、操作を割り当てる。割り当ては部品の上に表示される。
 - アプリごとに割り当てを切り替えられる (アプリ別プロファイル)。
 
-無料で、MIT ライセンスで公開している。
+無料で、PolyForm Shield 1.0.0 ライセンスで公開している。仕事を含めて自由に使ってよいが、PadKey を改造・流用して、似たアプリとして配ったり売ったりすることはできない。
 
 ## 対応している機器
 - FM-1
@@ -89,7 +89,7 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 個人制作のアプリケーションのため、返信対応および修正はお約束できないこと何卒ご了承ください。
 
 ## ライセンス
-- PadKey: [MIT License](LICENSE) © 2026 Smeagol Kobayashi
+- PadKey: [PolyForm Shield License 1.0.0](LICENSE) © 2026 Smeagol Kobayashi
 - 使っている部品のライセンス: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 
 このソフトウェアは無保証で提供する。使ったことで起きた損害について、作者は責任を負わない。
