@@ -312,6 +312,9 @@ pub struct Config {
     pub long_press_ms: u32,
     #[serde(default)]
     pub show_in_dock: bool,
+    /// Windows: the "PadKey keeps running in the system tray" notice was shown on the first close.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub close_hint_shown: bool,
     pub devices: Vec<Instance>,
     pub profiles: Vec<Profile>,
 }
@@ -327,6 +330,7 @@ impl Default for Config {
             version: VERSION,
             long_press_ms: LONG_PRESS_DEFAULT_MS,
             show_in_dock: false,
+            close_hint_shown: false,
             // FM-1 only: an SMC-PAD Pocket is added from the "+" menu (本人 12-04).
             devices: vec![Instance {
                 id: "fm1".into(),

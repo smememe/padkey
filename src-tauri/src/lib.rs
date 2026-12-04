@@ -952,6 +952,33 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "windows")]
+const CLOSE_HINT_TEXT: &str = "PadKey はバックグラウンドで動作し続けています。完全に終了するには、システムトレイの PadKey のアイコンを右クリックして「PadKey を終了」を選んでください。";
+
+/// Windows: on the first window close, tells the user that PadKey keeps running in the tray (本人 12-04).
+#[cfg(target_os = "windows")]
+fn show_close_hint_once(app: &tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let Some(shared) = app.try_state::<Arc<Shared>>() else {
+        return;
+    };
+    match shared.take_close_hint() {
+        Ok(true) => {
+            if let Err(e) = app
+                .notification()
+                .builder()
+                .title("PadKey")
+                .body(CLOSE_HINT_TEXT)
+                .show()
+            {
+                eprintln!("PadKey: could not show the close notice: {e}");
+            }
+        }
+        Ok(false) => {}
+        Err(e) => eprintln!("PadKey: could not save the close notice flag: {e}"),
+    }
+}
+
 fn apply_dock_policy(app: &tauri::AppHandle, show_in_dock: bool) {
     #[cfg(target_os = "macos")]
     {
@@ -1057,7 +1084,7 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
         initial_autostart,
         None::<&str>,
     )?;
-    let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "終了", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "PadKey を終了", true, None::<&str>)?;
     app.manage(AutostartMenuItem(autostart_item.clone()));
 
     #[cfg(target_os = "macos")]
@@ -1311,8 +1338,10 @@ fn accessibility(prompt: bool) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    let app = builder
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -1323,6 +1352,8 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                #[cfg(target_os = "windows")]
+                show_close_hint_once(window.app_handle());
             }
         })
         .setup(|app| {

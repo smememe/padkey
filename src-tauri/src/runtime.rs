@@ -337,6 +337,19 @@ impl Shared {
         Ok(rt.config.clone())
     }
 
+    /// Marks the first-close notice as shown. Returns true only the first time (the caller shows it then).
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub fn take_close_hint(&self) -> Result<bool, String> {
+        let mut rt = self.lock();
+        if rt.config.close_hint_shown {
+            return Ok(false);
+        }
+        let mut next = rt.config.clone();
+        next.close_hint_shown = true;
+        rt.commit(next)?;
+        Ok(true)
+    }
+
     pub fn set_long_press_ms(&self, ms: u32) -> Result<Config, String> {
         let mut rt = self.lock();
         let mut next = rt.config.clone();
