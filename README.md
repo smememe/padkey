@@ -10,7 +10,7 @@ CLIP STUDIO PAINT や Photoshop で、左手デバイスの代わりに MIDI 機
 - アプリごとに別のアクションをプロファイルとして登録できます。\
   プロファイルは自動で切り替わります。
 
-## 対応している機器
+## 対応機器
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)
 - M-VAVE (SINCO) SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)
 
@@ -23,7 +23,7 @@ PadKey は個人が趣味で作っているもので、M-VAVE・SINCO とは関�
 FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github.com/m-vave/fm1_open) で Apache License 2.0 のもと公開している復旧用イメージ (V15) を改変したものです。\
 公開してくださったことに感謝します。
 
-## 動く環境
+## 動作環境
 - **Mac**: macOS 11 以上・Apple Silicon (M1 以降)。\
   動作を確かめたのは macOS 26 です。\
   Intel の Mac は対象外です。
