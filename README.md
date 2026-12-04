@@ -17,7 +17,7 @@ CLIP STUDIO PAINT や Photoshop で MIDI 機器を左手デバイスとして使
 - M-VAVE FM-1 (改造ファームウェア [FM-1 Macropad Patch](https://github.com/smememe/fm1-macropad-patch) が必要です)。\
   USB ケーブルでの接続だけを想定しています。Bluetooth での接続は確かめていません。
 - M-VAVE SMC-PAD Pocket (パッドのノート番号を変える場合は、パッドの番号順に1つずつ並ぶようにしてください)。\
-  USB ケーブルでの接続だけを想定しています。無線用の専用 USB ドングルでの接続は確かめていません。
+  USB ケーブルでの接続だけを想定しています。別売りの無線用 USB ドングルでの接続は確かめていません。
 
 PadKey は個人が趣味で作っているもので、M-VAVE および SINCO INTELLIGENT TECHNOLOGY CO., LTD. とは関係がありません。製品名は各権利者の商標または製品名です。
 
