@@ -3,27 +3,37 @@
 
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::Action;
 use crate::engine;
+use crate::menus;
 use crate::sender;
+
+pub const COMMON_MENU_ERROR: &str = "メニューはアプリ別プロファイルで設定してください";
+
+#[derive(Clone, Debug, Default)]
+pub struct RunContext {
+    pub is_common: bool,
+    /// Set for "試す" in an app-specific profile so the target app is activated before pressing a menu.
+    pub try_app: Option<String>,
+}
 
 /// Called with (binding key, error message) when an action fails.
 pub type OnError = Box<dyn Fn(&str, &str) + Send>;
 
 pub struct Executor {
-    tx: Sender<(String, Action)>,
+    tx: Sender<(String, Action, RunContext)>,
 }
 
 impl Executor {
     pub fn start(on_error: OnError) -> Executor {
-        let (tx, rx) = mpsc::channel::<(String, Action)>();
+        let (tx, rx) = mpsc::channel::<(String, Action, RunContext)>();
         thread::Builder::new()
             .name("padkey-actions".into())
             .spawn(move || {
-                for (key, action) in rx {
-                    if let Err(e) = run(&action) {
+                for (key, action, ctx) in rx {
+                    if let Err(e) = run_with_context(&action, &ctx) {
                         eprintln!("PadKey: {key}: {e}");
                         on_error(&key, &e);
                     }
@@ -33,19 +43,50 @@ impl Executor {
         Executor { tx }
     }
 
-    pub fn submit(&self, binding_key: &str, action: Action) {
+    pub fn submit(&self, binding_key: &str, action: Action, ctx: RunContext) {
         // The worker lives as long as the app; a send can only fail while quitting.
-        let _ = self.tx.send((binding_key.to_string(), action));
+        let _ = self.tx.send((binding_key.to_string(), action, ctx));
     }
 }
 
 /// Short pause between the steps of a sequence, so apps can keep up.
 const STEP_GAP: Duration = Duration::from_millis(30);
+const ACTIVATE_POLL: Duration = Duration::from_millis(50);
+const ACTIVATE_TIMEOUT: Duration = Duration::from_secs(2);
+const ACTIVATE_SETTLE: Duration = Duration::from_millis(100);
 
-pub fn run(action: &Action) -> Result<(), String> {
+fn activate_and_press_menu(app_name: &str, path: &[String]) -> Result<(), String> {
+    let target = app_name.trim();
+    if !menus::is_app_running(target) {
+        return Err(format!("{target} が起動していないため実行しませんでした"));
+    }
+    if !menus::is_frontmost_app(target) {
+        menus::activate_app(target)?;
+        let deadline = Instant::now() + ACTIVATE_TIMEOUT;
+        while !menus::is_frontmost_app(target) {
+            if Instant::now() >= deadline {
+                return Err(format!("{target} を前面に出せませんでした"));
+            }
+            thread::sleep(ACTIVATE_POLL);
+        }
+        thread::sleep(ACTIVATE_SETTLE);
+    }
+    sender::press_menu(path)
+}
+
+pub fn run_with_context(action: &Action, ctx: &RunContext) -> Result<(), String> {
     match action {
         Action::Key { .. } => sender::post(&engine::tap(action), &[]),
-        Action::Menu { path } => sender::press_menu(path),
+        Action::Menu { path } => {
+            if ctx.is_common {
+                return Err(COMMON_MENU_ERROR.into());
+            }
+            if let Some(app) = &ctx.try_app {
+                activate_and_press_menu(app, path)
+            } else {
+                sender::press_menu(path)
+            }
+        }
         Action::Mouse {
             x,
             y,
@@ -64,7 +105,7 @@ pub fn run(action: &Action) -> Result<(), String> {
         }
         Action::Sequence { steps } => {
             for (i, step) in steps.iter().enumerate() {
-                run(step).map_err(|e| format!("アクション {}: {e}", i + 1))?;
+                run_with_context(step, ctx).map_err(|e| format!("アクション {}: {e}", i + 1))?;
                 if !matches!(step, Action::Wait { .. }) {
                     thread::sleep(STEP_GAP);
                 }
@@ -285,5 +326,26 @@ mod tests {
         assert!(now.hour <= 23);
         assert!(now.minute <= 59);
         assert!(now.second <= 60);
+    }
+
+    #[test]
+    fn common_profile_rejects_menu_and_menu_in_sequence() {
+        let common_ctx = RunContext {
+            is_common: true,
+            try_app: None,
+        };
+        let menu = Action::Menu {
+            path: vec!["ファイル".into(), "保存".into()],
+        };
+        assert_eq!(
+            run_with_context(&menu, &common_ctx).unwrap_err(),
+            COMMON_MENU_ERROR
+        );
+
+        let seq = Action::Sequence {
+            steps: vec![Action::Wait { ms: 0 }, menu],
+        };
+        let err = run_with_context(&seq, &common_ctx).unwrap_err();
+        assert!(err.contains(COMMON_MENU_ERROR), "unexpected error: {err}");
     }
 }

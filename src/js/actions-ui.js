@@ -9,6 +9,8 @@ import {
   hasDateTimeToken,
 } from './text-template.js';
 
+export const COMMON_MENU_MESSAGE = 'メニューはアプリ別プロファイルで設定してください';
+
 export const ACTION_TYPES = [
   { id: 'key', name: 'ショートカット' },
   { id: 'menu', name: 'メニュー' },
@@ -18,6 +20,16 @@ export const ACTION_TYPES = [
   { id: 'sequence', name: 'マクロ' },
 ];
 const STEP_TYPES = [...ACTION_TYPES.filter(t => t.id !== 'sequence'), { id: 'wait', name: '待つ' }];
+
+/** Action types selectable in the given profile (menu actions are only for app-specific profiles). */
+export function availableActionTypes({ allowMenu = true } = {}) {
+  return allowMenu ? ACTION_TYPES : ACTION_TYPES.filter(t => t.id !== 'menu');
+}
+
+/** Macro step types selectable in the given profile. */
+export function availableStepTypes({ allowMenu = true } = {}) {
+  return allowMenu ? STEP_TYPES : STEP_TYPES.filter(t => t.id !== 'menu');
+}
 
 /** An empty action of a type (menu / mouse / text are not valid until filled in). */
 export function blankAction(type) {
@@ -194,26 +206,35 @@ function keyEditor(action, commit, ctx, inSequence) {
 }
 
 function tryButton(action, ctx) {
+  const immediate = action.type === 'menu';
   const b = el('button', 'btn-text small-btn', '試す');
-  b.title = '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
+  b.title = immediate
+    ? '対象アプリを前面に出して、このメニューを一度だけ実行します'
+    : '3 秒後に一度だけ実行します。その間に試したいアプリを前に出してください';
   b.disabled = !isComplete(action);
+  const tryOpts = {
+    isCommon: !!ctx.isCommonProfile,
+    profileApp: ctx.profileApp ?? null,
+  };
   b.addEventListener('click', async () => {
     if (countdownBusy) return;
     countdownBusy = true;
     b.disabled = true;
     try {
-      for (let n = 3; n > 0; n--) {
-        b.textContent = `${n}…`;
-        showCountdown(String(n), 'アクションを実行します');
-        await new Promise(r => setTimeout(r, 1000));
+      if (!immediate) {
+        for (let n = 3; n > 0; n--) {
+          b.textContent = `${n}…`;
+          showCountdown(String(n), 'アクションを実行します');
+          await new Promise(r => setTimeout(r, 1000));
+        }
+        b.textContent = '試す';
+        finishCountdown('実行', actionText(action), 600);
       }
-      b.textContent = '試す';
-      b.disabled = false;
-      finishCountdown('実行', actionText(action), 600);
-      await ctx.backend.tryAction(action, 0);
+      await ctx.backend.tryAction(action, 0, tryOpts);
     } catch (e) {
       ctx.toast(String(e));
     } finally {
+      b.disabled = !isComplete(action);
       countdownBusy = false;
     }
   });
@@ -221,8 +242,18 @@ function tryButton(action, ctx) {
 }
 
 function menuEditor(action, commit, ctx, inSequence) {
+  if (ctx.isCommonProfile) {
+    const out = [el('p', 'menu-picker-status error', COMMON_MENU_MESSAGE)];
+    if (action.path.length > 0) {
+      out.push(el('p', 'hint-small', `設定済み: ${action.path.join(' ▸ ')}`));
+    }
+    return out;
+  }
+
   const hasPath = action.path.length > 0;
   const startOpen = !hasPath;
+  const targetAppKey = (ctx.profileApp ?? ctx.preferredApp ?? '').trim();
+  const targetAppDisplay = (ctx.profileAppLabel ?? ctx.profileApp ?? ctx.preferredApp ?? '').trim();
 
   const summaryRow = el('div', 'action-row menu-picked-row');
   const chosenLabel = el(
@@ -238,81 +269,34 @@ function menuEditor(action, commit, ctx, inSequence) {
   const picker = el('div', 'menu-picker');
   picker.hidden = !startOpen;
 
-  let loadedApps = [];
   let currentTree = [];
-  let selectedPid = null;
   let loadSeq = 0;
 
   const topRow = el('div', 'menu-picker-bar');
-  const appPicker = el('div', 'menu-app-picker');
-  const appBtn = el('button', 'menu-app-btn');
-  appBtn.type = 'button';
-  appBtn.setAttribute('aria-label', 'メニューを読み取るアプリ');
-  const appBtnIcon = el('img', 'app-icon');
-  appBtnIcon.alt = '';
-  appBtnIcon.hidden = true;
-  const appBtnName = el('span', 'menu-app-name', 'アプリを選択…');
-  const appBtnCaret = el('span', 'menu-app-caret');
-  appBtnCaret.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>';
-  appBtn.append(appBtnIcon, appBtnName, appBtnCaret);
-
-  const appList = el('div', 'menu-app-list');
-  appList.hidden = true;
-  appPicker.append(appBtn, appList);
+  const appFixed = el('div', 'menu-app-fixed');
+  const appIconEl = el('img', 'app-icon');
+  appIconEl.alt = '';
+  appIconEl.hidden = true;
+  const appNameEl = el('span', 'menu-app-name', targetAppDisplay || '(対象アプリなし)');
+  appFixed.append(appIconEl, appNameEl);
 
   const reloadBtn = iconButton(
     '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>',
-    'アプリとメニューを再読み込み',
-    () => loadApps(selectedPid),
+    'メニューを再読み込み',
+    () => loadTargetAppMenus(),
   );
   reloadBtn.type = 'button';
-  topRow.append(appPicker, reloadBtn);
+  topRow.append(appFixed, reloadBtn);
 
-  function setSelectedAppDisplay(app, emptyLabel = '(起動中のアプリがありません)') {
-    if (!app) {
-      appBtnIcon.removeAttribute('src');
-      appBtnIcon.hidden = true;
-      appBtnName.textContent = emptyLabel;
-      return;
-    }
-    appBtnName.textContent = app.label || app.name;
-    if (app.icon) {
-      appBtnIcon.src = app.icon;
-      appBtnIcon.hidden = false;
+  function setFixedAppIcon(iconUrl) {
+    if (iconUrl) {
+      appIconEl.src = iconUrl;
+      appIconEl.hidden = false;
     } else {
-      appBtnIcon.removeAttribute('src');
-      appBtnIcon.hidden = true;
+      appIconEl.removeAttribute('src');
+      appIconEl.hidden = true;
     }
   }
-
-  function renderAppList() {
-    appList.replaceChildren();
-    for (const a of loadedApps) {
-      const item = el('button', 'menu-app-option' + (a.pid === selectedPid ? ' selected' : ''));
-      item.type = 'button';
-      if (a.icon) {
-        const img = el('img', 'app-icon');
-        img.src = a.icon;
-        img.alt = '';
-        item.append(img);
-      } else {
-        item.append(el('span', 'app-icon-placeholder'));
-      }
-      item.append(el('span', 'menu-app-option-name', a.label || a.name));
-      item.addEventListener('click', () => {
-        appList.hidden = true;
-        setSelectedAppDisplay(a);
-        loadMenusFor(a.pid);
-      });
-      appList.append(item);
-    }
-  }
-
-  appBtn.addEventListener('click', () => {
-    if (!loadedApps.length) return;
-    appList.hidden = !appList.hidden;
-    if (!appList.hidden) renderAppList();
-  });
 
   const searchInput = el('input', 'text-input menu-search');
   searchInput.type = 'search';
@@ -410,65 +394,43 @@ function menuEditor(action, commit, ctx, inSequence) {
     }
   }
 
-  async function loadMenusFor(pid) {
+  async function loadTargetAppMenus() {
     const seq = ++loadSeq;
-    selectedPid = pid;
-    currentTree = [];
-    treeBox.replaceChildren();
-    if (!pid) {
-      setStatus('アプリを選んでください');
-      return;
-    }
-    setStatus('メニューを読み込んでいます…');
-    try {
-      const tree = await ctx.backend.appMenus(Number(pid));
-      if (seq !== loadSeq) return;
-      currentTree = Array.isArray(tree) ? tree : [];
-      setStatus('');
-      renderTree();
-    } catch (e) {
-      if (seq !== loadSeq) return;
-      setStatus(String(e), true);
-    }
-  }
-
-  async function loadApps(preferPid = null) {
-    const seq = ++loadSeq;
-    appBtn.disabled = true;
-    appList.hidden = true;
     reloadBtn.disabled = true;
     currentTree = [];
     treeBox.replaceChildren();
-    setStatus('起動中のアプリを調べています…');
+    if (!targetAppKey) {
+      setStatus('対象アプリが見つかりません', true);
+      reloadBtn.disabled = false;
+      return;
+    }
+    setStatus('メニューを読み込んでいます…');
     try {
       if (!ctx.backend?.runningApps) {
         throw new Error('この環境ではメニューの一覧取得に対応していません');
       }
       const apps = await ctx.backend.runningApps();
       if (seq !== loadSeq) return;
-      loadedApps = Array.isArray(apps) ? apps : [];
-      if (!loadedApps.length) {
-        setSelectedAppDisplay(null);
-        setStatus('メニューを読み取れるアプリが見つかりません', true);
-        return;
-      }
-      const prefName = ctx.preferredApp?.trim().toLowerCase();
-      const targetApp = (preferPid && loadedApps.find(a => a.pid === Number(preferPid)))
-        || (prefName && loadedApps.find(a => a.name.trim().toLowerCase() === prefName))
-        || null;
-      // No silent default (owner 12-03): picking the frontmost app on its own was startling.
-      setSelectedAppDisplay(targetApp, 'アプリを選ぶ');
-      appBtn.disabled = false;
-      renderAppList();
+      const list = Array.isArray(apps) ? apps : [];
+      const lower = targetAppKey.toLowerCase();
+      const targetApp = list.find(a => a.name.trim().toLowerCase() === lower) ?? null;
       if (!targetApp) {
-        setStatus('アプリを選んでください');
+        if (ctx.backend?.appIcon) {
+          const fallbackIcon = await ctx.backend.appIcon(targetAppKey).catch(() => null);
+          if (seq === loadSeq) setFixedAppIcon(fallbackIcon);
+        }
+        setStatus(`${targetAppDisplay || targetAppKey} を起動してから再読み込みしてください`);
         return;
       }
-      await loadMenusFor(targetApp.pid);
+      appNameEl.textContent = targetApp.label || targetAppDisplay || targetApp.name;
+      setFixedAppIcon(targetApp.icon);
+      const tree = await ctx.backend.appMenus(Number(targetApp.pid));
+      if (seq !== loadSeq) return;
+      currentTree = Array.isArray(tree) ? tree : [];
+      setStatus('');
+      renderTree();
     } catch (e) {
       if (seq !== loadSeq) return;
-      appBtnName.textContent = '(一覧を取得できません)';
-      appBtnIcon.hidden = true;
       setStatus(String(e), true);
     } finally {
       if (seq === loadSeq) reloadBtn.disabled = false;
@@ -481,17 +443,17 @@ function menuEditor(action, commit, ctx, inSequence) {
     const opening = picker.hidden;
     picker.hidden = !opening;
     pickBtn.textContent = opening ? '閉じる' : (hasPath ? '変更…' : '選ぶ…');
-    if (opening) loadApps(selectedPid);
+    if (opening) loadTargetAppMenus();
   });
 
   if (startOpen) {
-    loadApps(selectedPid);
+    loadTargetAppMenus();
   }
 
   const out = [
     summaryRow,
     picker,
-    el('p', 'hint-small', '起動中のアプリのメニューから実行する項目を選びます。'),
+    el('p', 'hint-small', 'このプロファイルのアプリのメニューから実行する項目を選びます。'),
   ];
   if (!inSequence) out.push(tryButton(action, ctx));
   return out;
@@ -709,11 +671,15 @@ function sequenceEditor(action, commit, ctx) {
     next[i] = step;
     commit({ ...action, steps: next });
   };
+  const stepTypes = availableStepTypes({ allowMenu: !ctx.isCommonProfile });
   steps.forEach((step, i) => {
     const li = el('li', 'step');
     const head = el('div', 'step-head');
     const sel = el('select', 'step-type');
-    for (const t of STEP_TYPES) {
+    const options = step.type === 'menu' && !stepTypes.some(t => t.id === 'menu')
+      ? [...stepTypes, { id: 'menu', name: 'メニュー' }]
+      : stepTypes;
+    for (const t of options) {
       const o = el('option', null, t.name);
       o.value = t.id;
       o.selected = t.id === step.type;
@@ -755,7 +721,7 @@ function sequenceEditor(action, commit, ctx) {
  * When `current` is chosen, shows only that type chip with a clear (×) button next to it;
  * when nothing is chosen yet, shows all 6 type buttons.
  */
-export function typeChips(current, onPick, onClear) {
+export function typeChips(current, onPick, onClear, { allowMenu = true } = {}) {
   const row = el('div', 'chips type-chips' + (current ? ' picked' : ''));
   if (current) {
     const t = ACTION_TYPES.find(x => x.id === current) ?? { id: current, name: current };
@@ -766,7 +732,7 @@ export function typeChips(current, onPick, onClear) {
     }
     return row;
   }
-  for (const t of ACTION_TYPES) {
+  for (const t of availableActionTypes({ allowMenu })) {
     const c = el('button', 'chip-filter', t.name);
     c.addEventListener('click', () => onPick(t.id));
     row.append(c);

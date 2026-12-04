@@ -378,6 +378,7 @@ body.list-open .appbar-lead { width: 16px; }
 .menu-picker { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--md-outline-variant); border-radius: 8px; background: var(--md-surface-container-high); }
 .menu-picker-bar { display: flex; align-items: center; gap: 4px; }
 .menu-app-picker { position: relative; flex: 1; min-width: 0; }
+.menu-app-fixed { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--md-outline-variant); border-radius: 4px; background: var(--md-surface-container); color: var(--md-on-surface); font-size: 13px; }
 .menu-app-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 6px 0 10px; border: 1px solid var(--md-outline); border-radius: 4px; background: var(--md-surface-container); color: var(--md-on-surface); font: inherit; font-size: 13px; text-align: left; }
 .menu-app-btn:hover:not(:disabled) { border-color: var(--md-on-surface-variant); }
 .menu-app-btn:disabled { opacity: .6; cursor: default; }
