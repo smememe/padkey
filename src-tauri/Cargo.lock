@@ -2742,6 +2742,7 @@ dependencies = [
  "core-foundation",
  "core-graphics",
  "midir",
+ "png",
  "serde",
  "serde_json",
  "tauri",
