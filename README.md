@@ -23,10 +23,10 @@ FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github
 
 ## 動作環境
 - **Mac**: macOS 11 以上・Apple Silicon (M1 以降)。\
-  動作を確かめたのは macOS 26 です。\
+  動作確認環境は macOS 26 です。\
   Intel の Mac には対応していません。
 - **Windows**: Windows 10 / 11 (64 bit)。\
-  動作を確かめたのは Windows 11 (ARM64 環境での x64 動作) です。
+  動作確認環境はは Windows 11 (ARM64 環境での x64 動作) です。
 
 ## インストール方法
 
