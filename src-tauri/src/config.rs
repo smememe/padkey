@@ -164,9 +164,19 @@ pub struct Binding {
     pub long_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_press: Option<Action>,
+    /// Knobs only: how many times one detent sends the action (missing = 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<u8>,
 }
 
+pub const REPEAT_MAX: u8 = 10;
+
 impl Binding {
+    /// Times one press/detent sends the action.
+    pub fn repeat_count(&self) -> usize {
+        self.repeat.unwrap_or(1).max(1) as usize
+    }
+
     pub fn is_empty(&self) -> bool {
         let blank = |s: &Option<String>| s.as_deref().unwrap_or("").is_empty();
         blank(&self.label)
@@ -447,6 +457,14 @@ pub fn validate_binding(key: &str, b: &Binding) -> Result<(), String> {
         }
     }
     let is_knob = key.ends_with(":cw") || key.ends_with(":ccw");
+    if let Some(n) = b.repeat {
+        if !is_knob && n != 1 {
+            return Err(format!("{key}: 回数を変えられるのはノブだけです"));
+        }
+        if !(1..=REPEAT_MAX).contains(&n) {
+            return Err(format!("{key}: 回数は 1〜{REPEAT_MAX} にしてください"));
+        }
+    }
     for a in [&b.press, &b.long_press].into_iter().flatten() {
         validate_action(a, false).map_err(|e| format!("{key}: {e}"))?;
         if a.is_hold() && is_knob {
@@ -550,6 +568,7 @@ mod tests {
             press: Some(key("KeyZ", false)),
             long_label: Some("別名で保存".into()),
             long_press: Some(key("KeyS", false)),
+            repeat: None,
         };
         validate_binding("fm1/btn.FX", &ok).unwrap();
         let hold_and_long = Binding {
@@ -780,5 +799,29 @@ mod tests {
                 .as_deref(),
             Some("Gペン")
         );
+    }
+
+    #[test]
+    fn repeat_defaults_to_one_and_is_checked() {
+        let old: Binding =
+            serde_json::from_str(r#"{"press":{"type":"menu","path":["A"]}}"#).unwrap();
+        assert_eq!(old.repeat, None);
+        assert_eq!(old.repeat_count(), 1);
+        let three = Binding {
+            repeat: Some(3),
+            ..old.clone()
+        };
+        assert!(validate_binding("fm1/knob.KNOB1:ccw", &three).is_ok());
+        assert!(validate_binding("fm1/btn.X", &three).is_err());
+        let zero = Binding {
+            repeat: Some(0),
+            ..old.clone()
+        };
+        assert!(validate_binding("fm1/knob.KNOB1:cw", &zero).is_err());
+        let big = Binding {
+            repeat: Some(REPEAT_MAX + 1),
+            ..old
+        };
+        assert!(validate_binding("fm1/knob.KNOB1:cw", &big).is_err());
     }
 }
