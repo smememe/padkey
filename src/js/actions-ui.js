@@ -654,7 +654,7 @@ function textEditor(action, commit, ctx, inSequence) {
   });
 
   const hintRow = el('div', 'text-hint-row');
-  hintRow.append(el('p', 'hint-small', '指定の文字列を入力します。'), toggleBtn);
+  hintRow.append(el('p', 'hint-small', '文字列を入力'), toggleBtn);
   insertWrap.append(hintRow, menu);
 
   return [area, insertWrap, preview];
