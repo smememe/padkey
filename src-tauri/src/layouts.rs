@@ -9,7 +9,11 @@ use crate::config::Instance;
 
 #[derive(Debug, Deserialize)]
 pub struct Match {
+    /// Matches any port whose name contains this (case-insensitive).
     pub port: String,
+    /// Also matches ports whose whole name is one of these (case-insensitive), e.g. the Windows name.
+    #[serde(default, rename = "portExact")]
+    pub port_exact: Vec<String>,
     pub channel: Option<u8>,
 }
 
@@ -35,9 +39,13 @@ pub struct Layout {
 
 impl Layout {
     pub fn port_matches(&self, port_name: &str) -> bool {
-        port_name
-            .to_lowercase()
-            .contains(&self.matcher.port.to_lowercase())
+        let name = port_name.to_lowercase();
+        name.contains(&self.matcher.port.to_lowercase())
+            || self
+                .matcher
+                .port_exact
+                .iter()
+                .any(|p| p.to_lowercase() == name)
     }
 }
 
@@ -158,6 +166,13 @@ mod tests {
         assert_eq!(idx.find(port, 10, 36).unwrap().binding_key(), "smc-1/pad.1");
         assert_eq!(idx.find(port, 10, 55).unwrap().binding_key(), "smc-2/pad.4");
         assert_eq!(idx.find("SINCO SMC-PAD Pocket-Private", 10, 36), None);
+        // Windows port names: only the plain one carries the pads.
+        assert_eq!(
+            idx.find("SMC-PAD Pocket", 10, 36).unwrap().binding_key(),
+            "smc-1/pad.1"
+        );
+        assert_eq!(idx.find("MIDIIN2 (SMC-PAD Pocket)", 10, 36), None);
+        assert_eq!(idx.find("MIDIIN3 (SMC-PAD Pocket)", 10, 36), None);
         assert_eq!(idx.find("FM-1", 2, 41), None);
         assert_eq!(idx.find("T16+3", 1, 41), None);
     }

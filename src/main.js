@@ -1,5 +1,5 @@
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
+  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, learnInstance, connectedInstances, pickDefaultInstance, controlNotes, shouldRemindPermission,
 } from './js/devices.js';
 import { renderLayout } from './js/render.js';
 import { isMacosPlatform, setIsMacos, shortcutText } from './js/keys.js';
@@ -193,7 +193,7 @@ const state = {
 };
 
 const $ = sel => document.querySelector(sel);
-const isModelPort = (layout, name) => name.toLowerCase().includes(layout.match.port.toLowerCase());
+const isModelPort = (layout, name) => portMatches(layout, name);
 const instances = () => state.config?.devices ?? [];
 const shown = () => instances().find(i => i.id === state.shownId) ?? null;
 const profiles = () => state.config?.profiles ?? [];

@@ -9,7 +9,9 @@ export const DEFAULT_INSTANCES = Object.freeze([
 ]);
 
 export function portMatches(layout, portName) {
-  return portName.toLowerCase().includes(layout.match.port.toLowerCase());
+  const name = portName.toLowerCase();
+  return name.includes(layout.match.port.toLowerCase())
+    || (layout.match.portExact ?? []).some(p => p.toLowerCase() === name);
 }
 
 /** Notes of a control after the instance's shift: [{note, dir}] (dir is 'cw'/'ccw' for knobs). */

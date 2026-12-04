@@ -7,6 +7,9 @@
  "note": "Notes are the factory Presets 1 (36-51). A unit set to other notes is matched with noteShift.",
  "match": {
   "port": "SMC-PAD Pocket-Master",
+  "portExact": [
+   "SMC-PAD Pocket"
+  ],
   "channel": 10
  },
  "width": 576,

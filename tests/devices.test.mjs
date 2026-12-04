@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DEFAULT_INSTANCES, buildIndex, matchNote, learnInstance, connectedInstances, pickDefaultInstance, shouldRemindPermission,
+  DEFAULT_INSTANCES, buildIndex, matchNote, portMatches, learnInstance, connectedInstances, pickDefaultInstance, shouldRemindPermission,
 } from '../src/js/devices.js';
 
 const load = id => JSON.parse(readFileSync(new URL(`../src/layouts/${id}.json`, import.meta.url)));
@@ -84,4 +84,14 @@ test('permission reminder: re-opens at most once per launch after dismissal', ()
   // Any subsequent action in the same launch does not re-open it again.
   const second = shouldRemindPermission({ trusted: false, modalOpen: false, dismissed: true, reminded: first.reminded });
   assert.deepEqual(second, { show: false, reminded: true });
+});
+
+test('SMC-PAD port names on macOS and Windows', () => {
+  const smc = layouts['smc-pad-pocket'];
+  assert.equal(portMatches(smc, 'SINCO SMC-PAD Pocket-Master'), true);
+  assert.equal(portMatches(smc, 'SINCO SMC-PAD Pocket-Private'), false);
+  assert.equal(portMatches(smc, 'SMC-PAD Pocket'), true);
+  assert.equal(portMatches(smc, 'MIDIIN2 (SMC-PAD Pocket)'), false);
+  assert.equal(portMatches(smc, 'MIDIIN3 (SMC-PAD Pocket)'), false);
+  assert.equal(portMatches(layouts.fm1, 'FM-1 Midi'), true);
 });

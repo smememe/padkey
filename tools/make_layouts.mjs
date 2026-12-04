@@ -100,7 +100,9 @@ function smcPadPocket() {
     format: 'padkey-layout', version: 1,
     id: 'smc-pad-pocket', name: 'SMC-PAD Pocket', maker: 'M-VAVE / SINCO',
     note: 'Notes are the factory Presets 1 (36-51). A unit set to other notes is matched with noteShift.',
-    match: { port: 'SMC-PAD Pocket-Master', channel: 10 },
+    // macOS names the pad port "…Pocket-Master"; Windows names it plain "SMC-PAD Pocket" next to
+    // "MIDIIN2 (SMC-PAD Pocket)" / "MIDIIN3 (…)", which must not match (本人 12-04, Windows 11).
+    match: { port: 'SMC-PAD Pocket-Master', portExact: ['SMC-PAD Pocket'], channel: 10 },
     width: round(bodyW + 2 * m), height: round(bodyH + 2 * m),
     shapes: [{ type: 'rect', x: m, y: m, w: round(bodyW), h: round(bodyH), r: 30, style: 'body' }],
     controls,
