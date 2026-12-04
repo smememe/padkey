@@ -772,7 +772,7 @@ fn build_about_item<R: tauri::Runtime>(
             version: Some(env!("CARGO_PKG_VERSION").into()),
             copyright: Some(COPYRIGHT.into()),
             authors: Some(vec!["Smeagol Kobayashi".into()]),
-            license: Some("MIT".into()),
+            license: Some("PolyForm Shield 1.0.0".into()),
             website: Some(HELP_URL.into()),
             ..Default::default()
         }),
