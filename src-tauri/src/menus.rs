@@ -9,6 +9,8 @@ pub struct AppInfo {
     pub pid: i32,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
 
@@ -173,6 +175,7 @@ pub fn parse_lsappinfo_with_paths(
                 AppInfo {
                     pid,
                     name: e.name.trim().to_string(),
+                    label: None,
                     icon: None,
                 },
                 e.bundle_path,
@@ -999,11 +1002,7 @@ mod imp {
         None
     }
 
-    pub fn app_display_name_from_path(path: &str) -> Option<String> {
-        file_description_from_path(path).or_else(|| app_name_from_path(path))
-    }
-
-    fn app_name_for_pid(pid: u32) -> Option<String> {
+    fn process_image_path(pid: u32) -> Option<String> {
         if pid == 0 {
             return None;
         }
@@ -1020,8 +1019,12 @@ mod imp {
         };
         let _ = unsafe { CloseHandle(handle) };
         ok.ok()?;
-        let full = String::from_utf16_lossy(&buf[..len as usize]);
-        app_display_name_from_path(&full)
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    fn app_name_for_pid(pid: u32) -> Option<String> {
+        let full = process_image_path(pid)?;
+        app_name_from_path(&full)
     }
 
     fn is_taskbar_window(hwnd: HWND) -> bool {
@@ -1121,16 +1124,20 @@ mod imp {
             if pid == own_pid {
                 continue;
             }
-            if let Some(name) = app_name_for_pid(pid) {
+            if let Some(full) = process_image_path(pid)
+                && let Some(name) = app_name_from_path(&full)
+            {
                 let lower = name.to_lowercase();
                 if lower == "padkey" || lower == "applicationframehost" || lower == "textinputhost"
                 {
                     continue;
                 }
                 if seen_names.insert(lower) {
+                    let label = file_description_from_path(&full);
                     out.push(AppInfo {
                         pid: pid as i32,
                         name,
+                        label,
                         icon: None,
                     });
                 }
@@ -1568,21 +1575,9 @@ pub(crate) use imp::{
     collect_elements, control_type_condition, find_submenu_items, snapshot_open_menus,
 };
 
-/// Returns the user-facing application display name for an executable or bundle path.
-/// On Windows this prefers `FileDescription` from the PE version resource, falling back to `app_name_from_path`.
-pub fn app_display_name_from_path(path: &str) -> Option<String> {
-    #[cfg(target_os = "windows")]
-    {
-        imp::app_display_name_from_path(path)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        app_name_from_path(path)
-    }
-}
-
-/// Returns the display name of the current frontmost application, cached for 150 ms so rapid
-/// knob turns or chorded presses do not query the OS on every detent.
+/// Returns the matching key (macOS display name / Windows executable stem) of the current
+/// frontmost application, cached for 150 ms so rapid knob turns or chorded presses do not query
+/// the OS on every detent.
 pub fn frontmost_app() -> Option<String> {
     type FrontmostCache = std::sync::Mutex<Option<(std::time::Instant, Option<String>)>>;
     static CACHE: std::sync::OnceLock<FrontmostCache> = std::sync::OnceLock::new();
@@ -1635,12 +1630,14 @@ mod tests {
                 AppInfo {
                     pid: 1234,
                     name: "メモ".into(),
-                    icon: None
+                    label: None,
+                    icon: None,
                 },
                 AppInfo {
                     pid: 660,
                     name: "Finder".into(),
-                    icon: None
+                    label: None,
+                    icon: None,
                 },
             ]
         );
@@ -1729,6 +1726,44 @@ mod tests {
             "新規レイヤー..."
         );
         assert_eq!(clean_win_menu_title("&Save && Exit"), "Save & Exit");
+    }
+
+    #[test]
+    fn windows_profile_matching_uses_executable_stem_not_file_description() {
+        use crate::config::{Config, Profile};
+        use std::collections::BTreeMap;
+
+        // Even when FileDescription carries a yearly product version ("Adobe Photoshop 2026"),
+        // the profile matching key stays the executable stem ("Photoshop").
+        let stem_2026 =
+            app_name_from_path(r"C:\Program Files\Adobe\Adobe Photoshop 2026\Photoshop.exe")
+                .unwrap();
+        let stem_2027 =
+            app_name_from_path(r"C:\Program Files\Adobe\Adobe Photoshop 2027\Photoshop.exe")
+                .unwrap();
+        assert_eq!(stem_2026, "Photoshop");
+        assert_eq!(stem_2027, "Photoshop");
+
+        let info = AppInfo {
+            pid: 42,
+            name: stem_2026.clone(),
+            label: Some("Adobe Photoshop 2026".into()),
+            icon: None,
+        };
+        let json = serde_json::to_value(&info).unwrap();
+        assert_eq!(json["name"], "Photoshop");
+        assert_eq!(json["label"], "Adobe Photoshop 2026");
+
+        let mut cfg = Config::default();
+        cfg.profiles.push(Profile {
+            id: "app:photoshop".into(),
+            name: "Adobe Photoshop 2026".into(),
+            app: Some(info.name.clone()),
+            bindings: BTreeMap::new(),
+        });
+        // Matching against the stem returned by frontmost_app() succeeds across versions.
+        let matched = cfg.profile_for_app(&stem_2027).unwrap();
+        assert_eq!(matched.id, "app:photoshop");
     }
 
     #[cfg(target_os = "macos")]

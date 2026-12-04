@@ -269,7 +269,7 @@ function menuEditor(action, commit, ctx, inSequence) {
       appBtnName.textContent = emptyLabel;
       return;
     }
-    appBtnName.textContent = app.name;
+    appBtnName.textContent = app.label || app.name;
     if (app.icon) {
       appBtnIcon.src = app.icon;
       appBtnIcon.hidden = false;
@@ -292,7 +292,7 @@ function menuEditor(action, commit, ctx, inSequence) {
       } else {
         item.append(el('span', 'app-icon-placeholder'));
       }
-      item.append(el('span', 'menu-app-option-name', a.name));
+      item.append(el('span', 'menu-app-option-name', a.label || a.name));
       item.addEventListener('click', () => {
         appList.hidden = true;
         setSelectedAppDisplay(a);

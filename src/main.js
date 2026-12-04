@@ -1042,7 +1042,7 @@ function findProfileByAppName(appName) {
   return profiles().find(p => p.id !== 'common' && ((p.app ?? p.name).trim().toLowerCase() === norm || p.name.trim().toLowerCase() === norm));
 }
 
-async function addOrSwitchAppProfile(appName) {
+async function addOrSwitchAppProfile(appName, displayLabel = null) {
   const cleanName = (appName ?? '').trim();
   if (!cleanName) return;
   const existing = findProfileByAppName(cleanName);
@@ -1050,9 +1050,10 @@ async function addOrSwitchAppProfile(appName) {
     switchProfile(existing.id);
     return;
   }
+  const cleanLabel = (displayLabel ?? '').trim() || cleanName;
   const newProf = {
     id: makeProfileId(cleanName),
-    name: cleanName.slice(0, 40),
+    name: cleanLabel.slice(0, 40),
     app: cleanName,
     bindings: {},
   };
@@ -1104,11 +1105,12 @@ async function openAddAppProfileMenu(anchor) {
   if (running.length) {
     for (const app of running) {
       const already = !!findProfileByAppName(app.name);
+      const displayName = app.label || app.name;
       items.push({
-        label: already ? `${app.name} (登録済み)` : app.name,
+        label: already ? `${displayName} (登録済み)` : displayName,
         icon: app.icon ?? state.appIcons.get(app.name) ?? null,
         checked: already,
-        action: () => addOrSwitchAppProfile(app.name),
+        action: () => addOrSwitchAppProfile(app.name, app.label),
       });
     }
   } else {
@@ -1681,8 +1683,8 @@ async function main() {
     if (initialSettings && typeof initialSettings.isMacos === 'boolean') {
       applyPlatformLabels(initialSettings.isMacos);
     }
-  } catch {
-    /* ignore */
+  } catch (e) {
+    console.warn('getAppSettings failed:', e);
   }
 
   setupList();

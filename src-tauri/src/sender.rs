@@ -507,7 +507,13 @@ mod imp {
             || menu_title_matches(&menus::clean_win_menu_title(actual), wanted)
     }
 
-    fn press_win32_hmenu(hwnd: HWND, root_menu: HMENU, path: &[String]) -> Result<(), String> {
+    enum HmenuOutcome {
+        Executed,
+        TopLevelNotFound,
+        Err(String),
+    }
+
+    fn press_win32_hmenu(hwnd: HWND, root_menu: HMENU, path: &[String]) -> HmenuOutcome {
         let mut cur_menu = root_menu;
         for (depth, wanted) in path.iter().enumerate() {
             let count = unsafe { GetMenuItemCount(Some(cur_menu)) };
@@ -531,39 +537,45 @@ mod imp {
                 }
             }
             let Some((idx, state)) = matched_idx else {
-                return Err(format!(
+                if depth == 0 {
+                    return HmenuOutcome::TopLevelNotFound;
+                }
+                return HmenuOutcome::Err(format!(
                     "メニュー「{}」が見つかりません",
                     path[..=depth].join(" > ")
                 ));
             };
             if depth + 1 == path.len() {
                 if (state & (MF_DISABLED.0 | MF_GRAYED.0)) != 0 {
-                    return Err(format!(
+                    return HmenuOutcome::Err(format!(
                         "メニュー「{}」は今は使えません (灰色)",
                         path.join(" > ")
                     ));
                 }
                 let cmd_id = unsafe { GetMenuItemID(cur_menu, idx) };
                 if cmd_id == u32::MAX {
-                    return Err(format!(
+                    return HmenuOutcome::Err(format!(
                         "メニュー「{}」は押せません (サブメニューです)",
                         path.join(" > ")
                     ));
                 }
-                unsafe { PostMessageW(Some(hwnd), WM_COMMAND, WPARAM(cmd_id as usize), LPARAM(0)) }
-                    .map_err(|e| format!("メニューを押せませんでした ({e})"))?;
-                return Ok(());
+                if let Err(e) = unsafe {
+                    PostMessageW(Some(hwnd), WM_COMMAND, WPARAM(cmd_id as usize), LPARAM(0))
+                } {
+                    return HmenuOutcome::Err(format!("メニューを押せませんでした ({e})"));
+                }
+                return HmenuOutcome::Executed;
             }
             let sub = unsafe { GetSubMenu(cur_menu, idx) };
             if sub.0.is_null() {
-                return Err(format!(
+                return HmenuOutcome::Err(format!(
                     "メニュー「{}」が見つかりません",
                     path[..=depth + 1].join(" > ")
                 ));
             }
             cur_menu = sub;
         }
-        Err("メニューが指定されていません".into())
+        HmenuOutcome::Err("メニューが指定されていません".into())
     }
 
     fn element_name(el: &IUIAutomationElement) -> String {
@@ -653,9 +665,15 @@ mod imp {
         }
 
         // 1. Standard Win32 HMENU path (works directly via WM_COMMAND without opening popups).
+        //    Only fall through to UI Automation when the top-level menu title is absent from HMENU.
         let hmenu = unsafe { GetMenu(hwnd) };
-        if !hmenu.0.is_null() && unsafe { GetMenuItemCount(Some(hmenu)) } > 0 {
-            return press_win32_hmenu(hwnd, hmenu, path);
+        let hmenu_had_bar = !hmenu.0.is_null() && unsafe { GetMenuItemCount(Some(hmenu)) } > 0;
+        if hmenu_had_bar {
+            match press_win32_hmenu(hwnd, hmenu, path) {
+                HmenuOutcome::Executed => return Ok(()),
+                HmenuOutcome::Err(e) => return Err(e),
+                HmenuOutcome::TopLevelNotFound => {}
+            }
         }
 
         // 2. UI Automation path (WinUI 3, Qt, WPF, custom menu bars).
@@ -677,6 +695,9 @@ mod imp {
             .map(menus::collect_elements)
             .unwrap_or_default();
         if bars.is_empty() {
+            if hmenu_had_bar {
+                return Err(format!("メニュー「{}」が見つかりません", path[0]));
+            }
             return Err("いちばん手前のアプリのメニューバーが見つかりません".into());
         }
         let mut items: Vec<IUIAutomationElement> = bars

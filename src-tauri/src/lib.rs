@@ -355,7 +355,7 @@ async fn pick_app(app: tauri::AppHandle) -> Option<String> {
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())?;
-    menus::app_display_name_from_path(&path)
+    menus::app_name_from_path(&path)
 }
 
 /// Lets the user choose an application or file for an "open" action. None when cancelled.
