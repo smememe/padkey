@@ -334,6 +334,7 @@ function refresh() {
   if (!profiles().some(p => p.id === state.profile)) {
     state.profile = 'common';
   }
+  if (state.config) prefs.set('profile', state.profile);
   updateProfileButton();
   ensureProfileIcons();
   state.index = buildIndex(instances(), state.layouts);
@@ -344,6 +345,7 @@ function refresh() {
     if (next?.id !== state.shownId) state.selectedControl = null;
     state.shownId = next?.id ?? null;
   }
+  if (state.userPicked && state.shownId) prefs.set('device', state.shownId);
   renderTabs();
   renderStage();
   renderList();
@@ -1029,6 +1031,10 @@ function titleField(value, onSave) {
   input.value = value ?? '';
   input.addEventListener('change', () => onSave(input.value.trim() || undefined));
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !isImeKey(e)) input.blur(); });
+  // Select the whole title on focus so typing replaces it; the first mouseup would undo the selection.
+  let keepSelection = false;
+  input.addEventListener('focus', () => { input.select(); keepSelection = true; });
+  input.addEventListener('mouseup', e => { if (keepSelection) { e.preventDefault(); keepSelection = false; } });
   return name;
 }
 
@@ -1458,6 +1464,15 @@ async function main() {
   const view = await backend.getConfig();
   state.config = view.config;
   state.configPath = view.path;
+  // Reopen on the profile that was being edited last time (falls back to common if it is gone).
+  const lastProfile = prefs.get('profile', 'common');
+  if (state.config.profiles?.some(p => p.id === lastProfile)) state.profile = lastProfile;
+  // Likewise, show the device that was on screen last time.
+  const lastDevice = prefs.get('device', null);
+  if (lastDevice && state.config.devices?.some(d => d.id === lastDevice)) {
+    state.shownId = lastDevice;
+    state.userPicked = true;
+  }
   if (view.problem) toast(`設定ファイルを読めなかったので、空の設定で開きました: ${view.problem}`);
   await migrateOldDevices();
   state.trusted = await backend.accessibility(false);

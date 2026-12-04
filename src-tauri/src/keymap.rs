@@ -141,6 +141,8 @@ const MAC_CODES: &[(&str, u16)] = &[
     ("NumpadDecimal", 0x41),
     ("NumpadEnter", 0x4C),
     ("NumpadEqual", 0x51),
+    // The keypad Clear key (⌧) of Apple keyboards; browsers report it as "NumLock".
+    ("NumLock", 0x47),
     // Modifiers on their own (for bindings that hold a modifier)
     ("ShiftLeft", 0x38),
     ("ControlLeft", 0x3B),
@@ -169,7 +171,7 @@ impl WinKey {
 
 /// Keys in `MAC_CODES` that have no Windows virtual-key counterpart.
 #[cfg(test)]
-pub const WIN_UNSUPPORTED: &[&str] = &["NumpadEqual"];
+pub const WIN_UNSUPPORTED: &[&str] = &["NumpadEqual", "NumLock"];
 
 const WIN_CODES: &[(&str, WinKey)] = &[
     // Letters ('A'..='Z')

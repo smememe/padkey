@@ -16,7 +16,7 @@ export const KEY_LABELS = Object.freeze(Object.fromEntries([
   ['Semicolon', ';'], ['Quote', "'"], ['Backquote', '`'], ['Comma', ','], ['Period', '.'], ['Slash', '/'],
   ['IntlYen', '¥'], ['IntlRo', 'ろ'], ['Lang1', 'かな'], ['Lang2', '英数'],
   ['NumpadAdd', 'テンキー+'], ['NumpadSubtract', 'テンキー-'], ['NumpadMultiply', 'テンキー*'],
-  ['NumpadDivide', 'テンキー/'], ['NumpadDecimal', 'テンキー.'], ['NumpadEnter', 'テンキー↩'], ['NumpadEqual', 'テンキー='],
+  ['NumpadDivide', 'テンキー/'], ['NumpadDecimal', 'テンキー.'], ['NumpadEnter', 'テンキー↩'], ['NumpadEqual', 'テンキー='], ['NumLock', 'テンキーClear'],
   ['ShiftLeft', '⇧'], ['ControlLeft', '⌃'], ['AltLeft', '⌥'], ['MetaLeft', '⌘'],
 ]));
 
@@ -112,9 +112,9 @@ export function recordShortcut(signal) {
       e.stopPropagation();
       if (MODIFIER_CODES[e.code]) { lastModifier = MODIFIER_CODES[e.code]; return; }
       lastModifier = null;
-      if (!currentIsMacos && e.code === 'NumpadEqual') {
+      if (!currentIsMacos && (e.code === 'NumpadEqual' || e.code === 'NumLock')) {
         cleanup();
-        reject(new Error('このキーは Windows では使えません (テンキー=)'));
+        reject(new Error(`このキーは Windows では使えません (${e.code === 'NumLock' ? 'テンキーClear' : 'テンキー='})`));
         return;
       }
       if (!isKnownKey(e.code)) { cleanup(); reject(new Error(`このキーは使えません（${e.code || e.key}）`)); return; }
