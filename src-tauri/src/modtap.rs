@@ -71,9 +71,10 @@ mod imp {
     /// The tap's mach port, so the callback can switch the tap back on when macOS disables it.
     static TAP_PORT: AtomicUsize = AtomicUsize::new(0);
 
-    const EVENTS: [CGEventType; 14] = [
+    const EVENTS: [CGEventType; 15] = [
         CGEventType::KeyDown,
         CGEventType::KeyUp,
+        CGEventType::FlagsChanged,
         CGEventType::LeftMouseDown,
         CGEventType::LeftMouseUp,
         CGEventType::LeftMouseDragged,

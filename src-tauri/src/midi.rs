@@ -5,14 +5,28 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-const SCAN_INTERVAL: Duration = Duration::from_millis(1000);
+const SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const SLEEP_DRIFT_THRESHOLD: Duration = Duration::from_secs(3);
+const SLEEP_WALL_THRESHOLD: Duration = Duration::from_secs(4);
 const CLIENT_NAME: &str = "PadKey";
+
+/// Detects OS sleep/wake (wall-clock jumped ahead of monotonic clock or far past `SCAN_INTERVAL`).
+fn is_sleep_wake(
+    prev_wall: SystemTime,
+    now_wall: SystemTime,
+    prev_mono: Instant,
+    now_mono: Instant,
+) -> bool {
+    let wall = now_wall.duration_since(prev_wall).unwrap_or(Duration::ZERO);
+    let mono = now_mono.saturating_duration_since(prev_mono);
+    wall > mono.saturating_add(SLEEP_DRIFT_THRESHOLD) || wall >= SLEEP_WALL_THRESHOLD
+}
 
 #[derive(Clone, Serialize, Debug, PartialEq)]
 pub struct PortInfo {
@@ -128,8 +142,35 @@ fn scan_loop(
     // Keyed by `(id, name)` because Windows WinMM can report the same USB device interface path
     // (`id`) for multiple ports on the same device (e.g. SMC-PAD Pocket's 3 MIDI ports).
     let mut connections: HashMap<(String, String), MidiInputConnection<()>> = HashMap::new();
+    // Reuse a single `MidiInput` client for port scanning instead of creating/disposing a
+    // CoreMIDI/WinMM client every scan tick.
+    let mut scanner: Option<MidiInput> = None;
+    let mut prev_wall = SystemTime::now();
+    let mut prev_mono = Instant::now();
     loop {
-        match list_ports() {
+        let now_wall = SystemTime::now();
+        let now_mono = Instant::now();
+        if is_sleep_wake(prev_wall, now_wall, prev_mono, now_mono) {
+            if !connections.is_empty() {
+                connections.clear();
+                on_disconnect();
+            }
+            scanner = None;
+        }
+        prev_wall = now_wall;
+        prev_mono = now_mono;
+
+        if scanner.is_none() {
+            match MidiInput::new(CLIENT_NAME) {
+                Ok(input) => scanner = Some(input),
+                Err(e) => {
+                    eprintln!("PadKey: could not initialize MIDI scanner: {e}");
+                    wait_for_next_scan();
+                    continue;
+                }
+            }
+        }
+        match list_ports_with(scanner.as_ref().expect("scanner initialized")) {
             Ok(found) => {
                 // Close connections whose port has gone; release held keys / pending long presses if any disconnected.
                 let before = connections.len();
@@ -161,7 +202,7 @@ fn scan_loop(
                     .map(|(i, _)| i)
                     .collect();
                 let changed = {
-                    let mut current = state.ports.lock().expect("port list lock poisoned");
+                    let mut current = state.ports.lock().unwrap_or_else(|p| p.into_inner());
                     let changed = *current != infos;
                     *current = infos.clone();
                     changed
@@ -170,7 +211,10 @@ fn scan_loop(
                     eprintln!("PadKey: could not send the port list to the window: {e}");
                 }
             }
-            Err(e) => eprintln!("PadKey: could not list MIDI ports: {e}"),
+            Err(e) => {
+                eprintln!("PadKey: could not list MIDI ports: {e}");
+                scanner = None;
+            }
         }
         wait_for_next_scan();
     }
@@ -197,8 +241,7 @@ fn wait_for_next_scan() {
     thread::sleep(SCAN_INTERVAL);
 }
 
-fn list_ports() -> Result<Vec<(PortInfo, midir::MidiInputPort)>, String> {
-    let input = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
+fn list_ports_with(input: &MidiInput) -> Result<Vec<(PortInfo, midir::MidiInputPort)>, String> {
     let mut out = Vec::new();
     for port in input.ports() {
         // A port that vanished (its name can no longer be read) is skipped quietly: it is not fatal
@@ -294,5 +337,32 @@ mod tests {
             }
         );
         assert_eq!(decode(&[0xF8]), MidiMessage::Other { bytes: vec![0xF8] });
+    }
+
+    #[test]
+    fn sleep_wake_detection_catches_wall_jump_and_ignores_normal_ticks() {
+        let w0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let m0 = Instant::now();
+        // Normal 500 ms scan tick.
+        assert!(!is_sleep_wake(
+            w0,
+            w0 + Duration::from_millis(500),
+            m0,
+            m0 + Duration::from_millis(500),
+        ));
+        // macOS sleep: monotonic paused at 500 ms while wall clock advanced by 10 seconds.
+        assert!(is_sleep_wake(
+            w0,
+            w0 + Duration::from_secs(10),
+            m0,
+            m0 + Duration::from_millis(500),
+        ));
+        // Windows sleep: both clocks jumped by 10 seconds.
+        assert!(is_sleep_wake(
+            w0,
+            w0 + Duration::from_secs(10),
+            m0,
+            m0 + Duration::from_secs(10),
+        ));
     }
 }

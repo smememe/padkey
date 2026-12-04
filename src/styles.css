@@ -47,6 +47,20 @@ body {
   letter-spacing: .01em;
   overflow: hidden;
 }
+/* Only scroll when the window was shrunk below 1280x800 to fit a smaller monitor work area. */
+@media (max-height: 799px) {
+  body {
+    height: auto;
+    min-height: 800px;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 1279px) {
+  body {
+    min-width: 1280px;
+    overflow-x: auto;
+  }
+}
 button { font: inherit; cursor: pointer; }
 
 /* Top app bar */

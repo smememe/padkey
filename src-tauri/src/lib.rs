@@ -1157,12 +1157,61 @@ fn recreate_limiter() -> &'static std::sync::Mutex<RecreateLimiter> {
     LIMITER.get_or_init(|| std::sync::Mutex::new(RecreateLimiter::new()))
 }
 
+const DEFAULT_WINDOW_WIDTH: f64 = 1280.0;
+const DEFAULT_WINDOW_HEIGHT: f64 = 800.0;
+
+/// Returns a smaller logical inner size only when the default `1280x800` window plus its OS frame
+/// would exceed the monitor's logical work area (e.g. 1920x1080 at 150% Windows scaling).
+/// Returns `None` when the default size fits cleanly.
+fn fit_window_size_to_work_area(
+    desired: (f64, f64),
+    work_area_logical: (f64, f64),
+    frame_overhead: (f64, f64),
+) -> Option<(f64, f64)> {
+    let max_w = (work_area_logical.0 - frame_overhead.0).max(320.0);
+    let max_h = (work_area_logical.1 - frame_overhead.1).max(320.0);
+    let w = desired.0.min(max_w).floor();
+    let h = desired.1.min(max_h).floor();
+    if w < desired.0 - 0.5 || h < desired.1 - 0.5 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
+
+fn fit_window_to_monitor(w: &tauri::WebviewWindow) {
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let scale = monitor.scale_factor().max(1.0);
+    let wa = monitor.work_area();
+    let wa_logical = (wa.size.width as f64 / scale, wa.size.height as f64 / scale);
+    let frame_overhead = match (w.outer_size(), w.inner_size()) {
+        (Ok(outer), Ok(inner)) => (
+            outer.width.saturating_sub(inner.width) as f64 / scale,
+            outer.height.saturating_sub(inner.height) as f64 / scale,
+        ),
+        _ => (0.0, 0.0),
+    };
+    if let Some((nw, nh)) = fit_window_size_to_work_area(
+        (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+        wa_logical,
+        frame_overhead,
+    ) {
+        let _ = w.set_size(tauri::LogicalSize::new(nw, nh));
+    }
+}
+
 fn configure_main_window(w: &tauri::WebviewWindow) {
     // Match the dark UI: dark native title bar (and menu bar) on Windows.
     #[cfg(target_os = "windows")]
     let _ = w.set_theme(Some(tauri::Theme::Dark));
-    #[cfg(not(target_os = "windows"))]
-    let _ = w;
+    fit_window_to_monitor(w);
 }
 
 fn recreate_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
@@ -1230,6 +1279,7 @@ fn show_main_window(app: &tauri::AppHandle) {
         .get_webview_window("main")
         .or_else(|| recreate_main_window(app));
     if let Some(w) = win {
+        fit_window_to_monitor(&w);
         let _ = w.show();
         let _ = w.unminimize();
         #[cfg(target_os = "windows")]
@@ -1983,5 +2033,24 @@ mod tests {
         assert!(lim2.try_begin(t1));
         lim2.finish_success();
         assert!(lim2.try_begin(t1));
+    }
+
+    #[test]
+    fn fit_window_size_to_work_area_shrinks_only_when_needed() {
+        // Plenty of room (e.g. 2560x1440): stays 1280x800 (None).
+        assert_eq!(
+            fit_window_size_to_work_area((1280.0, 800.0), (2560.0, 1400.0), (16.0, 60.0)),
+            None
+        );
+        // 1920x1080 at 150% Windows scaling -> logical work area ~1280x693, frame overhead ~16x60.
+        assert_eq!(
+            fit_window_size_to_work_area((1280.0, 800.0), (1280.0, 693.0), (16.0, 60.0)),
+            Some((1264.0, 633.0))
+        );
+        // Exact fit with zero frame overhead: stays 1280x800 (None).
+        assert_eq!(
+            fit_window_size_to_work_area((1280.0, 800.0), (1280.0, 800.0), (0.0, 0.0)),
+            None
+        );
     }
 }

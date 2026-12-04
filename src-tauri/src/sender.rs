@@ -9,6 +9,22 @@ use crate::keymap::Modifier;
 /// Marks events posted by PadKey (for the modifier tap that comes later).
 pub const OWN_EVENT_MARK: i64 = 0x5044_4B59; // "PDKY"
 
+/// Filters Windows `SendInput` key events so releasing a modifier used by a tapped shortcut
+/// (e.g. `Ctrl+Z`) does not release a modifier that is still held down by another hold action.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn filter_windows_events(events: &[KeyEvent], also_held: &[Modifier]) -> Vec<KeyEvent> {
+    if also_held.is_empty() {
+        return events.to_vec();
+    }
+    events
+        .iter()
+        .filter(|e| {
+            !(!e.down && e.modifier_key && also_held.iter().any(|m| m.mac_code() == e.code))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Menu titles compare without case, surrounding spaces and a trailing "…" / "...".
 pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     fn norm(s: &str) -> String {
@@ -423,12 +439,13 @@ mod imp {
     }
 
     /// `also_held`: on Windows, SendInput relies on the OS's global key state rather than per-event
-    /// modifier flags. Modifiers held by a hold action are already pressed down at hold start and
-    /// released at hold end, so `also_held` is intentionally unused here.
-    pub fn post(events: &[KeyEvent], _also_held: &[Modifier]) -> Result<(), String> {
+    /// modifier flags. Modifiers held by another hold action must not be released when a tapped
+    /// shortcut finishes, so we suppress key-up events for modifiers present in `also_held`.
+    pub fn post(events: &[KeyEvent], also_held: &[Modifier]) -> Result<(), String> {
+        let filtered = filter_windows_events(events, also_held);
         let fg_hkl = foreground_keyboard_layout();
-        let mut inputs = Vec::with_capacity(events.len());
-        for e in events {
+        let mut inputs = Vec::with_capacity(filtered.len());
+        for e in &filtered {
             let win_key = keymap::win_from_mac_code(e.code)?;
             let (vk, scan) = keymap::resolve_win_key(
                 win_key,
@@ -826,5 +843,36 @@ mod tests {
         assert!(menu_title_matches("新規レイヤー…", "新規レイヤー"));
         assert!(menu_title_matches("Save As...", "save as"));
         assert!(!menu_title_matches("保存", "別名で保存"));
+    }
+
+    #[test]
+    fn windows_filter_preserves_held_modifiers_on_overlapping_shortcut() {
+        let ctrl_z = crate::config::Action::Key {
+            key: "KeyZ".into(),
+            mods: vec![Modifier::Ctrl],
+            hold: false,
+        };
+        let events = crate::engine::tap(&ctrl_z);
+        let ctrl_code = Modifier::Ctrl.mac_code();
+
+        // While Ctrl is held by another control, Ctrl key-up must be suppressed.
+        let filtered = filter_windows_events(&events, &[Modifier::Ctrl]);
+        assert!(
+            !filtered
+                .iter()
+                .any(|e| !e.down && e.modifier_key && e.code == ctrl_code),
+            "Ctrl key-up should be suppressed while Ctrl is still held"
+        );
+        // KeyZ down and up are still sent.
+        let z_code = crate::keymap::mac_code("KeyZ").unwrap();
+        assert_eq!(filtered.iter().filter(|e| e.code == z_code).count(), 2);
+
+        // When no modifier is held, Ctrl key-up is sent normally.
+        let unfiltered = filter_windows_events(&events, &[]);
+        assert!(
+            unfiltered
+                .iter()
+                .any(|e| !e.down && e.modifier_key && e.code == ctrl_code)
+        );
     }
 }
