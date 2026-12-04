@@ -1220,7 +1220,7 @@ async function openProfileMenu(anchor) {
 function permissionCard() {
   const card = document.createElement('div');
   card.className = 'perm';
-  card.innerHTML = '<p>キーを送るには、macOS の「アクセシビリティ」で PadKey を許可する必要があります。</p><button class="btn-tonal">許可する</button>';
+  card.innerHTML = '<p>キーを送るには、macOS の「アクセシビリティ」で PadKey を許可する必要があります。</p><button class="btn-tonal">システム設定を開く</button>';
   card.querySelector('button').addEventListener('click', () => requestPermission());
   return card;
 }
