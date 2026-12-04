@@ -942,12 +942,172 @@ fn attach_about_and_help<R: tauri::Runtime>(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+const DIAG_LOG_MAX_BYTES: usize = 64 * 1024;
+
+#[cfg(target_os = "windows")]
+static DIAG_LOG_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "windows")]
+fn init_diag_log(path: std::path::PathBuf) {
+    let _ = DIAG_LOG_PATH.set(path);
+    diag_log("startup");
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_else(|| "unknown".into());
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("(non-string panic)");
+        diag_log(&format!("panic at {loc}: {msg}"));
+        prev(info);
+    }));
+}
+
+#[cfg(target_os = "windows")]
+fn diag_log(event: &str) {
+    if let Some(path) = DIAG_LOG_PATH.get() {
+        append_diag_log(path, event, DIAG_LOG_MAX_BYTES);
+    }
+}
+
+/// Appends one timestamped lifecycle line to a size-bounded diagnostic log file.
+/// Never logs user input, keystrokes, or configuration secrets.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn append_diag_log(path: &std::path::Path, event: &str, max_bytes: usize) {
+    use std::io::Write;
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _guard = LOCK
+        .get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let clean = event.replace(['\r', '\n'], " ");
+    let entry = format!("[{secs}] {clean}\n");
+
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let existing = std::fs::read(path).unwrap_or_default();
+    if existing.len() + entry.len() > max_bytes && max_bytes > entry.len() {
+        // Keep the newest half of the log (aligned to a line boundary).
+        let keep_target = max_bytes / 2;
+        let start = existing.len().saturating_sub(keep_target);
+        let cut = existing[start..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|i| start + i + 1)
+            .unwrap_or(existing.len());
+        let mut trimmed = Vec::with_capacity(existing.len() - cut + entry.len());
+        trimmed.extend_from_slice(&existing[cut..]);
+        trimmed.extend_from_slice(entry.as_bytes());
+        let _ = std::fs::write(path, trimmed);
+    } else if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = f.write_all(entry.as_bytes());
+    }
+}
+
+/// Returns a clamped `(x, y)` position if the window's title bar / body has drifted off-screen
+/// (for example after unplugging a display or changing DPI scale while hidden); returns `None`
+/// when the window is already comfortably reachable inside the work area.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn clamp_window_position(
+    pos: (i32, i32),
+    size: (u32, u32),
+    work_pos: (i32, i32),
+    work_size: (u32, u32),
+) -> Option<(i32, i32)> {
+    const MIN_VISIBLE_X: i32 = 80;
+    const MIN_VISIBLE_Y: i32 = 40;
+
+    let (x, y) = pos;
+    let w = size.0 as i32;
+    let h = size.1 as i32;
+    let (wx, wy) = work_pos;
+    let ww = work_size.0 as i32;
+    let wh = work_size.1 as i32;
+    if ww <= 0 || wh <= 0 || w <= 0 || h <= 0 {
+        return None;
+    }
+
+    let title_above_top = y < wy;
+    let title_below_bottom = y > wy + wh - MIN_VISIBLE_Y;
+    let off_left = x + w < wx + MIN_VISIBLE_X;
+    let off_right = x > wx + ww - MIN_VISIBLE_X;
+    if !title_above_top && !title_below_bottom && !off_left && !off_right {
+        return None;
+    }
+
+    let max_x = wx + (ww - w).max(0);
+    let max_y = wy + (wh - h).max(0);
+    let new_x = x.clamp(wx, max_x);
+    let new_y = y.clamp(wy, max_y);
+    if (new_x, new_y) == (x, y) {
+        None
+    } else {
+        Some((new_x, new_y))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn ensure_window_on_screen(w: &tauri::WebviewWindow) {
+    let Ok(pos) = w.outer_position() else {
+        return;
+    };
+    let Ok(size) = w.outer_size() else {
+        return;
+    };
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let area = monitor.work_area();
+    if let Some((nx, ny)) = clamp_window_position(
+        (pos.x, pos.y),
+        (size.width, size.height),
+        (area.position.x, area.position.y),
+        (area.size.width, area.size.height),
+    ) {
+        diag_log(&format!(
+            "clamp_window ({},{}) -> ({nx},{ny}) size={}x{} work=({},{}) {}x{}",
+            pos.x,
+            pos.y,
+            size.width,
+            size.height,
+            area.position.x,
+            area.position.y,
+            area.size.width,
+            area.size.height
+        ));
+        let _ = w.set_position(tauri::PhysicalPosition::new(nx, ny));
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
+        #[cfg(target_os = "windows")]
+        ensure_window_on_screen(&w);
         let _ = w.set_focus();
     }
 }
@@ -1354,19 +1514,40 @@ pub fn run() {
         ))
         .menu(build_menu)
         .on_menu_event(|app, event| handle_menu_event(app, event.id().0.as_str()))
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
                 #[cfg(target_os = "windows")]
-                show_close_hint_once(window.app_handle());
+                {
+                    diag_log("window_hidden");
+                    show_close_hint_once(window.app_handle());
+                }
             }
+            #[cfg(target_os = "windows")]
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                new_inner_size,
+                ..
+            } => {
+                diag_log(&format!(
+                    "scale_factor_changed scale={scale_factor:.2} size={}x{}",
+                    new_inner_size.width, new_inner_size.height
+                ));
+            }
+            #[cfg(target_os = "windows")]
+            WindowEvent::Destroyed => {
+                diag_log("window_destroyed");
+            }
+            _ => {}
         })
         .setup(|app| {
             let dir = app
                 .path()
                 .app_config_dir()
                 .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
+            #[cfg(target_os = "windows")]
+            init_diag_log(dir.join("padkey.log"));
             let (rt, problem) = Runtime::load(dir.join("config.json"));
             if let Some(p) = &problem {
                 eprintln!("PadKey: {p}");
@@ -1427,7 +1608,25 @@ pub fn run() {
         RunEvent::Reopen { .. } => {
             show_main_window(app_handle);
         }
-        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+        RunEvent::ExitRequested { api, code, .. } => {
+            #[cfg(target_os = "windows")]
+            {
+                if code.is_none() {
+                    diag_log("exit_requested_prevented code=none");
+                    api.prevent_exit();
+                    return;
+                }
+                diag_log(&format!("exit_requested code={code:?}"));
+            }
+            #[cfg(not(target_os = "windows"))]
+            let _ = (api, code);
+            if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
+                shared.release_all_keys();
+            }
+        }
+        RunEvent::Exit => {
+            #[cfg(target_os = "windows")]
+            diag_log("exit");
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
             }
@@ -1541,6 +1740,54 @@ mod tests {
         assert!(released.is_empty());
         assert_eq!(rt.config, valid_next);
         assert_eq!(config::load(&path).unwrap(), valid_next);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn clamp_window_position_keeps_visible_and_rescues_offscreen() {
+        let work_pos = (0, 0);
+        let work_size = (1920, 1040);
+        let win_size = (1280, 800);
+
+        // Comfortably on-screen: leave untouched.
+        assert_eq!(
+            clamp_window_position((100, 80), win_size, work_pos, work_size),
+            None
+        );
+        // Title bar drifted above top edge: pull back to top of work area.
+        assert_eq!(
+            clamp_window_position((100, -50), win_size, work_pos, work_size),
+            Some((100, 0))
+        );
+        // Completely off to the right (e.g. unplugged secondary display): pull back inside.
+        assert_eq!(
+            clamp_window_position((2200, 100), win_size, work_pos, work_size),
+            Some((640, 100))
+        );
+        // Window larger than work area (e.g. 200% scale on 1920x1080): pin top-left to work_pos.
+        assert_eq!(
+            clamp_window_position((-300, -100), (2560, 1600), work_pos, work_size),
+            Some((0, 0))
+        );
+    }
+
+    #[test]
+    fn append_diag_log_trims_when_exceeding_limit() {
+        let dir = std::env::temp_dir().join(format!("padkey-diaglog-test-{}", std::process::id()));
+        let path = dir.join("padkey.log");
+        let _ = fs::remove_dir_all(&dir);
+
+        for i in 0..30 {
+            append_diag_log(&path, &format!("event-{i}"), 256);
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.len() <= 256, "log exceeded max_bytes: {}", text.len());
+        assert!(text.contains("event-29"), "newest entry should remain");
+        assert!(
+            !text.contains("event-0\n"),
+            "oldest entry should be trimmed"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }
