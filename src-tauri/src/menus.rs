@@ -800,6 +800,112 @@ mod imp {
         url
     }
 
+    /// Finds a running `NSRunningApplication` whose `localizedName` matches `app_name` (case-insensitive).
+    /// Must be called inside an active autorelease pool.
+    unsafe fn nsworkspace_find_running_app(app_name: &str) -> *mut c_void {
+        let target = app_name.trim();
+        if target.is_empty() {
+            return std::ptr::null_mut();
+        }
+        let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+        let msg_count: unsafe extern "C" fn(*mut c_void, *mut c_void) -> usize =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+        let msg_at: unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+        let msg_bool: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
+            unsafe { std::mem::transmute(objc_msgSend as *const ()) };
+
+        let ws_cls = unsafe { cls(c"NSWorkspace") };
+        if ws_cls.is_null() {
+            return std::ptr::null_mut();
+        }
+        let ws = unsafe { msg0(ws_cls, sel(c"sharedWorkspace")) };
+        if ws.is_null() {
+            return std::ptr::null_mut();
+        }
+        let apps = unsafe { msg0(ws, sel(c"runningApplications")) };
+        if apps.is_null() {
+            return std::ptr::null_mut();
+        }
+        let count = unsafe { msg_count(apps, sel(c"count")) };
+        let sel_at = unsafe { sel(c"objectAtIndex:") };
+        let sel_terminated = unsafe { sel(c"isTerminated") };
+        let sel_name = unsafe { sel(c"localizedName") };
+
+        for i in 0..count {
+            let app = unsafe { msg_at(apps, sel_at, i) };
+            if app.is_null() || unsafe { msg_bool(app, sel_terminated) } {
+                continue;
+            }
+            let ns_name = unsafe { msg0(app, sel_name) };
+            if ns_name.is_null() {
+                continue;
+            }
+            let name = unsafe { CFString::wrap_under_get_rule(ns_name as CFStringRef) }.to_string();
+            if name.trim().eq_ignore_ascii_case(target) {
+                return app;
+            }
+        }
+        std::ptr::null_mut()
+    }
+
+    pub fn is_app_running(app_name: &str) -> bool {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let found = !nsworkspace_find_running_app(app_name).is_null();
+            objc_autoreleasePoolPop(pool);
+            found
+        }
+    }
+
+    /// Returns the `.app` bundle path of a running application matching `app_name`, if available.
+    fn nsworkspace_running_app_bundle_path(app_name: &str) -> Option<String> {
+        unsafe {
+            let pool = objc_autoreleasePoolPush();
+            let res = (|| -> Option<String> {
+                let app = nsworkspace_find_running_app(app_name);
+                if app.is_null() {
+                    return None;
+                }
+                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+                    std::mem::transmute(objc_msgSend as *const ());
+                let url = msg0(app, sel(c"bundleURL"));
+                if url.is_null() {
+                    return None;
+                }
+                let ns_path = msg0(url, sel(c"path"));
+                if ns_path.is_null() {
+                    return None;
+                }
+                let path = CFString::wrap_under_get_rule(ns_path as CFStringRef).to_string();
+                if path.is_empty() { None } else { Some(path) }
+            })();
+            objc_autoreleasePoolPop(pool);
+            res
+        }
+    }
+
+    pub fn activate_app(app_name: &str) -> Result<(), String> {
+        let target = app_name.trim();
+        if !is_app_running(target) {
+            return Err(format!("{target} が起動していないため実行しませんでした"));
+        }
+        // `NSRunningApplication.activateWithOptions(NSApplicationActivateIgnoringOtherApps)`
+        // was deprecated in macOS 14 and no longer brings apps to front on macOS 26.
+        // Use `/usr/bin/open -a` with the running app's bundle path (or name) instead.
+        let open_arg = nsworkspace_running_app_bundle_path(target).unwrap_or_else(|| target.into());
+        let status = Command::new("/usr/bin/open")
+            .args(["-a", &open_arg])
+            .status()
+            .map_err(|e| format!("{target} を前面に出せませんでした: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("{target} を前面に出せませんでした"))
+        }
+    }
+
     pub fn query_frontmost_app() -> Option<String> {
         if let Some(name) = nsworkspace_frontmost_app() {
             return Some(name);
@@ -891,8 +997,8 @@ mod imp {
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
+        AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
@@ -903,10 +1009,11 @@ mod imp {
         UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_SeparatorControlTypeId,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetMenu,
-        GetMenuItemCount, GetMenuState, GetMenuStringW, GetSubMenu, GetWindow, GetWindowLongPtrW,
-        GetWindowTextLengthW, GetWindowThreadProcessId, HMENU, IsWindowVisible, MF_BYPOSITION,
-        MF_DISABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, WS_EX_TOOLWINDOW,
+        BringWindowToTop, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
+        GetMenu, GetMenuItemCount, GetMenuState, GetMenuStringW, GetSubMenu, GetWindow,
+        GetWindowLongPtrW, GetWindowTextLengthW, GetWindowThreadProcessId, HMENU, IsIconic,
+        IsWindowVisible, MF_BYPOSITION, MF_DISABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, SW_RESTORE,
+        SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PWSTR};
 
@@ -1626,6 +1733,78 @@ mod imp {
         true
     }
 
+    fn find_running_window_for_app(app_name: &str) -> Option<HWND> {
+        let target = app_name.trim().to_lowercase();
+        if target.is_empty() {
+            return None;
+        }
+        struct Ctx {
+            target: String,
+            own_pid: u32,
+            found: Option<HWND>,
+        }
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if !is_taskbar_window(hwnd) {
+                return BOOL(1);
+            }
+            let mut pid: u32 = 0;
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            }
+            let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+            if pid == 0 || pid == ctx.own_pid {
+                return BOOL(1);
+            }
+            if let Some(name) = app_name_for_pid(pid)
+                && name.to_lowercase() == ctx.target
+            {
+                ctx.found = Some(hwnd);
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+        let mut ctx = Ctx {
+            target,
+            own_pid: std::process::id(),
+            found: None,
+        };
+        let lparam = LPARAM(&mut ctx as *mut Ctx as isize);
+        let _ = unsafe { EnumWindows(Some(enum_cb), lparam) };
+        ctx.found
+    }
+
+    pub fn is_app_running(app_name: &str) -> bool {
+        find_running_window_for_app(app_name).is_some()
+    }
+
+    pub fn activate_app(app_name: &str) -> Result<(), String> {
+        let target = app_name.trim();
+        let Some(hwnd) = find_running_window_for_app(target) else {
+            return Err(format!("{target} が起動していないため実行しませんでした"));
+        };
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let fg = GetForegroundWindow();
+            let fg_tid = if !fg.0.is_null() {
+                GetWindowThreadProcessId(fg, None)
+            } else {
+                0
+            };
+            let my_tid = GetCurrentThreadId();
+            let attached = fg_tid != 0
+                && fg_tid != my_tid
+                && AttachThreadInput(my_tid, fg_tid, true).as_bool();
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            if attached {
+                let _ = AttachThreadInput(my_tid, fg_tid, false);
+            }
+        }
+        Ok(())
+    }
+
     pub fn query_frontmost_app() -> Option<String> {
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.0.is_null() {
@@ -2146,6 +2325,14 @@ mod imp {
 
     const NOT_YET: &str = "この OS ではまだ一覧から選べません";
 
+    pub fn is_app_running(_app_name: &str) -> bool {
+        false
+    }
+
+    pub fn activate_app(_app_name: &str) -> Result<(), String> {
+        Err(NOT_YET.into())
+    }
+
     pub fn query_frontmost_app() -> Option<String> {
         None
     }
@@ -2163,7 +2350,16 @@ mod imp {
     }
 }
 
-pub use imp::{app_icon, app_menus, running_apps};
+pub use imp::{activate_app, app_icon, app_menus, is_app_running, running_apps};
+
+/// Checks the current frontmost application directly (without the 150 ms cache).
+pub fn is_frontmost_app(app_name: &str) -> bool {
+    let target = app_name.trim();
+    if target.is_empty() {
+        return false;
+    }
+    imp::query_frontmost_app().is_some_and(|cur| cur.trim().eq_ignore_ascii_case(target))
+}
 
 #[cfg(target_os = "windows")]
 pub(crate) use imp::{

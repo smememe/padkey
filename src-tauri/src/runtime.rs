@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::actions::Executor;
+use crate::actions::{Executor, RunContext};
 use crate::config::{self, Binding, COMMON_PROFILE, Config, Instance, Profile};
 use crate::engine::{Effect, Engine, Fired, KeyEvent};
 use crate::layouts::{self, Index};
@@ -191,7 +191,14 @@ impl Shared {
                         error = Some(e);
                     }
                 }
-                Effect::Run(action) => self.executor.submit(key, action),
+                Effect::Run(action) => self.executor.submit(
+                    key,
+                    action,
+                    RunContext {
+                        is_common: profile == COMMON_PROFILE,
+                        try_app: None,
+                    },
+                ),
             }
         }
         if let Some(e) = &error {

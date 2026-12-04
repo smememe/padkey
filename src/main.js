@@ -29,7 +29,15 @@ const backend = tauri ? {
   accessibility: prompt => tauri.core.invoke('accessibility', { prompt }),
   ports: () => tauri.core.invoke('midi_ports'),
   mousePosition: () => tauri.core.invoke('mouse_position'),
-  tryAction: (action, delayMs) => { remindPermissionIfNeeded(); return tauri.core.invoke('try_action', { action, delayMs }); },
+  tryAction: (action, delayMs, opts = {}) => {
+    remindPermissionIfNeeded();
+    return tauri.core.invoke('try_action', {
+      action,
+      delayMs,
+      isCommon: !!opts.isCommon,
+      profileApp: opts.profileApp ?? null,
+    });
+  },
   pickPath: () => tauri.core.invoke('pick_path'),
   pickApp: () => tauri.core.invoke('pick_app'),
   exportConfig: () => tauri.core.invoke('export_config'),
@@ -1126,6 +1134,8 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
     wrap.append(p);
     return wrap;
   }
+  const curProf = profile();
+  const isCommon = !curProf || curProf.id === 'common';
   const draftKey = `${key}|${which}`;
   const shown = state.drafts.get(draftKey) ?? action ?? null;
   wrap.append(typeChips(
@@ -1140,14 +1150,17 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       if (action) onChange(null);
       else renderInspector();
     },
+    { allowMenu: !isCommon },
   ));
   if (!shown) return wrap;
-  const curProf = profile();
   wrap.append(actionBody(shown, {
     allowHold, holdNote,
     toast,
     backend,
-    preferredApp: curProf && curProf.id !== 'common' ? (curProf.app || curProf.name) : null,
+    isCommonProfile: isCommon,
+    profileApp: isCommon ? null : (curProf.app || curProf.name),
+    profileAppLabel: isCommon ? null : curProf.name,
+    preferredApp: isCommon ? null : (curProf.app || curProf.name),
     recording: { get: () => state.recording, set: c => { state.recording = c; } },
     onChange: a => { state.drafts.delete(draftKey); onChange(a); },
     onDraft: a => { state.drafts.set(draftKey, a); renderInspector(); },
@@ -1504,8 +1517,12 @@ function onFired(ev) {
   const what = { press: '', longPress: '長押し ', holdStart: '押し続け開始 ', holdEnd: '押し続け終了 ' }[ev.what] ?? '';
   const title = ev.what === 'longPress' ? b?.longLabel : b?.label;
   const name = title ? `${title}（${actionText(action)}）` : actionText(action);
-  if (ev.error) log(`${describeKey(ev.bindingKey)}: 送れませんでした — ${ev.error}`, 'error');
-  else log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
+  if (ev.error) {
+    log(`${describeKey(ev.bindingKey)}: 送れませんでした — ${ev.error}`, 'error');
+    toast(ev.error);
+  } else {
+    log(`${describeKey(ev.bindingKey)} → ${what}${name}`);
+  }
 }
 
 // ---------- start ----------

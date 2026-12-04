@@ -1587,11 +1587,20 @@ fn mouse_position() -> Result<(f64, f64), String> {
 
 /// Runs an action once (the "試す" button), after `delay_ms` so the user can switch apps.
 #[tauri::command]
-async fn try_action(action: config::Action, delay_ms: u64) -> Result<(), String> {
+async fn try_action(
+    action: config::Action,
+    delay_ms: u64,
+    is_common: Option<bool>,
+    profile_app: Option<String>,
+) -> Result<(), String> {
     config::validate_action(&action, false)?;
+    let ctx = actions::RunContext {
+        is_common: is_common.unwrap_or(false),
+        try_app: profile_app.filter(|s| !s.trim().is_empty()),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
-        actions::run(&action)
+        actions::run_with_context(&action, &ctx)
     })
     .await
     .map_err(|e| e.to_string())?

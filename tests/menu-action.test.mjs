@@ -1,0 +1,142 @@
+// node --test tests/menu-action.test.mjs
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COMMON_MENU_MESSAGE,
+  actionBody,
+  availableActionTypes,
+  availableStepTypes,
+  typeChips,
+} from '../src/js/actions-ui.js';
+
+class FakeEl {
+  constructor(tag) {
+    this.tag = tag;
+    this.className = '';
+    this.attrs = new Map();
+    this.children = [];
+    this.textContent = '';
+    this.innerHTML = '';
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.type = '';
+    this.title = '';
+    this.selected = false;
+    this.listeners = new Map();
+    this.classList = {
+      toggle: (cls, force) => {
+        const set = new Set(this.className.split(/\s+/).filter(Boolean));
+        if (force) set.add(cls);
+        else set.delete(cls);
+        this.className = [...set].join(' ');
+      },
+    };
+  }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  removeAttribute(k) { this.attrs.delete(k); }
+  getAttribute(k) { return this.attrs.get(k) ?? null; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
+  addEventListener(ev, fn) { this.listeners.set(ev, fn); }
+}
+
+function walk(root, pred, out = []) {
+  if (pred(root)) out.push(root);
+  for (const ch of root.children ?? []) walk(ch, pred, out);
+  return out;
+}
+
+function hasClass(el, name) {
+  return (el.className ?? '').split(/\s+/).includes(name);
+}
+
+describe('menu action profile restrictions', () => {
+  let hadDocument = false;
+  let prevDocument;
+
+  before(() => {
+    hadDocument = Object.hasOwn(globalThis, 'document');
+    prevDocument = globalThis.document;
+    globalThis.document = { createElement: tag => new FakeEl(tag) };
+  });
+
+  after(() => {
+    if (hadDocument) globalThis.document = prevDocument;
+    else delete globalThis.document;
+  });
+
+  test('action and macro step type lists hide menu in the common profile and show it in app profiles', () => {
+    const commonActions = availableActionTypes({ allowMenu: false }).map(t => t.id);
+    const appActions = availableActionTypes({ allowMenu: true }).map(t => t.id);
+    assert.ok(!commonActions.includes('menu'));
+    assert.ok(appActions.includes('menu'));
+
+    const commonSteps = availableStepTypes({ allowMenu: false }).map(t => t.id);
+    const appSteps = availableStepTypes({ allowMenu: true }).map(t => t.id);
+    assert.ok(!commonSteps.includes('menu'));
+    assert.ok(appSteps.includes('menu'));
+
+    const commonChips = typeChips(null, () => {}, null, { allowMenu: false });
+    const appChips = typeChips(null, () => {}, null, { allowMenu: true });
+    assert.ok(!walk(commonChips, e => e.tag === 'button').some(b => b.textContent === 'メニュー'));
+    assert.ok(walk(appChips, e => e.tag === 'button').some(b => b.textContent === 'メニュー'));
+  });
+
+  test('macro step select hides menu option in the common profile and shows it in app profiles', () => {
+    const seq = { type: 'sequence', steps: [{ type: 'key', key: 'KeyA', mods: [], hold: false }] };
+    const baseCtx = {
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: { tryAction: async () => {} },
+      recording: { get: () => null, set: () => {} },
+    };
+
+    const commonBody = actionBody(seq, { ...baseCtx, isCommonProfile: true });
+    const commonOpts = walk(commonBody, e => e.tag === 'option').map(o => o.value);
+    assert.ok(!commonOpts.includes('menu'));
+
+    const appBody = actionBody(seq, { ...baseCtx, isCommonProfile: false, profileApp: 'Finder', profileAppLabel: 'Finder' });
+    const appOpts = walk(appBody, e => e.tag === 'option').map(o => o.value);
+    assert.ok(appOpts.includes('menu'));
+  });
+
+  test('app-specific menu editor displays fixed app name without an app selector dropdown', () => {
+    const menu = { type: 'menu', path: ['ファイル', '新規'] };
+    const body = actionBody(menu, {
+      isCommonProfile: false,
+      profileApp: 'CLIPStudioPaint',
+      profileAppLabel: 'CLIP STUDIO PAINT',
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: { runningApps: async () => [], appMenus: async () => [], tryAction: async () => {} },
+      recording: { get: () => null, set: () => {} },
+    });
+
+    assert.equal(walk(body, e => hasClass(e, 'menu-app-btn')).length, 0);
+    assert.equal(walk(body, e => hasClass(e, 'menu-app-list')).length, 0);
+    const fixed = walk(body, e => hasClass(e, 'menu-app-fixed'));
+    assert.equal(fixed.length, 1);
+    const nameEl = walk(fixed[0], e => hasClass(e, 'menu-app-name'))[0];
+    assert.equal(nameEl.textContent, 'CLIP STUDIO PAINT');
+  });
+
+  test('legacy menu action in the common profile shows guidance text without picker or try button', () => {
+    const menu = { type: 'menu', path: ['ファイル', '保存'] };
+    const body = actionBody(menu, {
+      isCommonProfile: true,
+      onChange: () => {},
+      onDraft: () => {},
+      toast: () => {},
+      backend: {},
+      recording: { get: () => null, set: () => {} },
+    });
+
+    const texts = walk(body, e => e.tag === 'p').map(p => p.textContent);
+    assert.ok(texts.includes(COMMON_MENU_MESSAGE));
+    assert.equal(walk(body, e => hasClass(e, 'menu-picker')).length, 0);
+    assert.equal(walk(body, e => e.tag === 'button' && e.textContent === '試す').length, 0);
+  });
+});
