@@ -10,37 +10,166 @@ export const ICON_GROUPS = [
         "ja": "四角"
       },
       {
+        "name": "square-filled",
+        "ja": "四角 (塗り)"
+      },
+      {
+        "name": "square-half",
+        "ja": "四角 (半分の濃さ)"
+      },
+      {
+        "name": "square-half-noborder",
+        "ja": "四角 (半分の濃さ・枠なし)"
+      },
+      {
         "name": "circle",
         "ja": "丸"
+      },
+      {
+        "name": "circle-filled",
+        "ja": "丸 (塗り)"
+      },
+      {
+        "name": "circle-half",
+        "ja": "丸 (半分の濃さ)"
+      },
+      {
+        "name": "circle-half-noborder",
+        "ja": "丸 (半分の濃さ・枠なし)"
+      },
+      {
+        "name": "dot-filled",
+        "ja": "小さい黒丸"
+      },
+      {
+        "name": "dot-outline",
+        "ja": "小さい丸"
+      },
+      {
+        "name": "dot-half",
+        "ja": "小さい丸 (半分の濃さ)"
+      },
+      {
+        "name": "dot-half-noborder",
+        "ja": "小さい丸 (半分の濃さ・枠なし)"
       },
       {
         "name": "triangle",
         "ja": "三角"
       },
       {
+        "name": "triangle-filled",
+        "ja": "三角 (塗り)"
+      },
+      {
+        "name": "triangle-half",
+        "ja": "三角 (半分の濃さ)"
+      },
+      {
+        "name": "triangle-half-noborder",
+        "ja": "三角 (半分の濃さ・枠なし)"
+      },
+      {
         "name": "star",
         "ja": "星"
+      },
+      {
+        "name": "star-filled",
+        "ja": "星 (塗り)"
+      },
+      {
+        "name": "star-half",
+        "ja": "星 (半分の濃さ)"
+      },
+      {
+        "name": "star-half-noborder",
+        "ja": "星 (半分の濃さ・枠なし)"
       },
       {
         "name": "heart",
         "ja": "ハート"
       },
       {
+        "name": "heart-filled",
+        "ja": "ハート (塗り)"
+      },
+      {
+        "name": "heart-half",
+        "ja": "ハート (半分の濃さ)"
+      },
+      {
+        "name": "heart-half-noborder",
+        "ja": "ハート (半分の濃さ・枠なし)"
+      },
+      {
         "name": "diamond",
         "ja": "ひし形"
+      },
+      {
+        "name": "diamond-filled",
+        "ja": "ひし形 (塗り)"
+      },
+      {
+        "name": "diamond-half",
+        "ja": "ひし形 (半分の濃さ)"
+      },
+      {
+        "name": "diamond-half-noborder",
+        "ja": "ひし形 (半分の濃さ・枠なし)"
       },
       {
         "name": "pentagon",
         "ja": "五角形"
       },
       {
+        "name": "pentagon-filled",
+        "ja": "五角形 (塗り)"
+      },
+      {
+        "name": "pentagon-half",
+        "ja": "五角形 (半分の濃さ)"
+      },
+      {
+        "name": "pentagon-half-noborder",
+        "ja": "五角形 (半分の濃さ・枠なし)"
+      },
+      {
         "name": "hexagon",
         "ja": "六角形"
+      },
+      {
+        "name": "hexagon-filled",
+        "ja": "六角形 (塗り)"
+      },
+      {
+        "name": "hexagon-half",
+        "ja": "六角形 (半分の濃さ)"
+      },
+      {
+        "name": "hexagon-half-noborder",
+        "ja": "六角形 (半分の濃さ・枠なし)"
       },
       {
         "name": "octagon",
         "ja": "八角形"
       },
+      {
+        "name": "octagon-filled",
+        "ja": "八角形 (塗り)"
+      },
+      {
+        "name": "octagon-half",
+        "ja": "八角形 (半分の濃さ)"
+      },
+      {
+        "name": "octagon-half-noborder",
+        "ja": "八角形 (半分の濃さ・枠なし)"
+      }
+    ]
+  },
+  {
+    "label": "吹き出し",
+    "items": [
       {
         "name": "message-circle",
         "ja": "吹き出し (丸)"
@@ -85,6 +214,10 @@ export const ICON_GROUPS = [
       {
         "name": "spray-can",
         "ja": "スプレー"
+      },
+      {
+        "name": "spatter",
+        "ja": "スパッタリング"
       },
       {
         "name": "eraser",
@@ -259,8 +392,88 @@ export const ICON_GROUPS = [
         "ja": "トーン (点)"
       },
       {
+        "name": "dots-square",
+        "ja": "点 (四角に4つ)"
+      },
+      {
+        "name": "dots-diamond",
+        "ja": "点 (ひし形に4つ)"
+      },
+      {
+        "name": "dots-three",
+        "ja": "点 (3つ)"
+      },
+      {
+        "name": "link",
+        "ja": "鎖"
+      },
+      {
         "name": "align-justify",
         "ja": "トーン (線)"
+      },
+      {
+        "name": "crosshatch",
+        "ja": "カケアミ"
+      },
+      {
+        "name": "crosshatch-sparse",
+        "ja": "カケアミ (粗い)"
+      },
+      {
+        "name": "crosshatch-large",
+        "ja": "カケアミ (大)"
+      },
+      {
+        "name": "double-line-h",
+        "ja": "二重線 (横)"
+      },
+      {
+        "name": "double-line-v",
+        "ja": "二重線 (縦)"
+      },
+      {
+        "name": "double-line-diag",
+        "ja": "二重線 (斜め)"
+      },
+      {
+        "name": "triple-line-h",
+        "ja": "三重線 (横)"
+      },
+      {
+        "name": "triple-line-v",
+        "ja": "三重線 (縦)"
+      },
+      {
+        "name": "triple-line-diag",
+        "ja": "三重線 (斜め)"
+      },
+      {
+        "name": "lines-cross-2",
+        "ja": "線 (2本ずつ交差)"
+      },
+      {
+        "name": "lines-cross-3",
+        "ja": "線 (3本ずつ交差)"
+      },
+      {
+        "name": "lines-cross-2-diag",
+        "ja": "線 (2本ずつ交差・斜め)"
+      },
+      {
+        "name": "lines-cross-3-diag",
+        "ja": "線 (3本ずつ交差・斜め)"
+      },
+      {
+        "name": "gradient-steps",
+        "ja": "グラデーション"
+      },
+      {
+        "name": "gradient-steps-noborder",
+        "ja": "グラデーション (枠なし)"
+      },
+      {
+        "name": "badge",
+        "ja": "ギザギザの丸"
       },
       {
         "name": "sun-dim",
@@ -299,8 +512,12 @@ export const ICON_GROUPS = [
         "ja": "枠線カット"
       },
       {
-        "name": "loader",
+        "name": "focus-lines",
         "ja": "集中線"
+      },
+      {
+        "name": "loader",
+        "ja": "集中線 (粗い)"
       },
       {
         "name": "wind",
@@ -523,14 +740,45 @@ export const ICON_GROUPS = [
 
 export const ICONS = {
   "square": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+  "square-filled": "<rect fill=\"currentColor\" width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+  "square-half": "<rect fill=\"currentColor\" fill-opacity=\"0.5\" width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
+  "square-half-noborder": "<rect fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />",
   "circle": "<circle cx=\"12\" cy=\"12\" r=\"10\" />",
+  "circle-filled": "<circle fill=\"currentColor\" cx=\"12\" cy=\"12\" r=\"10\" />",
+  "circle-half": "<circle fill=\"currentColor\" fill-opacity=\"0.5\" cx=\"12\" cy=\"12\" r=\"10\" />",
+  "circle-half-noborder": "<circle fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" cx=\"12\" cy=\"12\" r=\"10\" />",
+  "dot-filled": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\" />",
+  "dot-outline": "<circle cx=\"12\" cy=\"12\" r=\"5\" />",
+  "dot-half": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\" fill-opacity=\"0.5\" />",
+  "dot-half-noborder": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" />",
   "triangle": "<path d=\"M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\" />",
+  "triangle-filled": "<path fill=\"currentColor\" d=\"M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\" />",
+  "triangle-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\" />",
+  "triangle-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\" />",
   "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />",
+  "star-filled": "<path fill=\"currentColor\" d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />",
+  "star-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />",
+  "star-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z\" />",
   "heart": "<path d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />",
+  "heart-filled": "<path fill=\"currentColor\" d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />",
+  "heart-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />",
+  "heart-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />",
   "diamond": "<path d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z\" />",
+  "diamond-filled": "<path fill=\"currentColor\" d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z\" />",
+  "diamond-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z\" />",
+  "diamond-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41L13.7 2.71a2.41 2.41 0 0 0-3.41 0Z\" />",
   "pentagon": "<path d=\"M10.83 2.38a2 2 0 0 1 2.34 0l8 5.74a2 2 0 0 1 .73 2.25l-3.04 9.26a2 2 0 0 1-1.9 1.37H7.04a2 2 0 0 1-1.9-1.37L2.1 10.37a2 2 0 0 1 .73-2.25z\" />",
+  "pentagon-filled": "<path fill=\"currentColor\" d=\"M10.83 2.38a2 2 0 0 1 2.34 0l8 5.74a2 2 0 0 1 .73 2.25l-3.04 9.26a2 2 0 0 1-1.9 1.37H7.04a2 2 0 0 1-1.9-1.37L2.1 10.37a2 2 0 0 1 .73-2.25z\" />",
+  "pentagon-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M10.83 2.38a2 2 0 0 1 2.34 0l8 5.74a2 2 0 0 1 .73 2.25l-3.04 9.26a2 2 0 0 1-1.9 1.37H7.04a2 2 0 0 1-1.9-1.37L2.1 10.37a2 2 0 0 1 .73-2.25z\" />",
+  "pentagon-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M10.83 2.38a2 2 0 0 1 2.34 0l8 5.74a2 2 0 0 1 .73 2.25l-3.04 9.26a2 2 0 0 1-1.9 1.37H7.04a2 2 0 0 1-1.9-1.37L2.1 10.37a2 2 0 0 1 .73-2.25z\" />",
   "hexagon": "<path d=\"M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16\" />",
+  "hexagon-filled": "<path fill=\"currentColor\" d=\"M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16\" />",
+  "hexagon-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16\" />",
+  "hexagon-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16\" />",
   "octagon": "<path d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\" />",
+  "octagon-filled": "<path fill=\"currentColor\" d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\" />",
+  "octagon-half": "<path fill=\"currentColor\" fill-opacity=\"0.5\" d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\" />",
+  "octagon-half-noborder": "<path fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" d=\"M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z\" />",
   "message-circle": "<path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" />",
   "message-square": "<path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\" />",
   "message-circle-more": "<path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" /><path d=\"M8 12h.01\" /><path d=\"M12 12h.01\" /><path d=\"M16 12h.01\" />",
@@ -541,6 +789,7 @@ export const ICONS = {
   "paintbrush": "<path d=\"m14.622 17.897-10.68-2.913\" /><path d=\"M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z\" /><path d=\"M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15\" />",
   "brush": "<path d=\"m11 10 3 3\" /><path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\" /><path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\" />",
   "spray-can": "<path d=\"m12 19 8-3\" /><path d=\"M14 6h-2\" /><path d=\"M18 8.172V5a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1v3.172\" /><path d=\"m20 11-8 3\" /><path d=\"M20 20a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-9a3 3 0 0 1 3-3h2a3 3 0 0 1 3 3z\" /><path d=\"M4 10h.01\" /><path d=\"M4 2h.01\" /><path d=\"M4 6h.01\" /><path d=\"M8 4h.01\" /><path d=\"M8 8h.01\" />",
+  "spatter": "<circle fill=\"currentColor\" stroke=\"none\" cx=\"5\" cy=\"5\" r=\"1.7\" /><circle fill=\"currentColor\" stroke=\"none\" cx=\"6\" cy=\"16\" r=\"1.7\" /><circle fill=\"currentColor\" stroke=\"none\" cx=\"14\" cy=\"14\" r=\"1.7\" /><circle fill=\"currentColor\" stroke=\"none\" cx=\"20\" cy=\"19\" r=\"1.7\" /><circle fill=\"currentColor\" stroke=\"none\" cx=\"20\" cy=\"10\" r=\"1.7\" />",
   "eraser": "<path d=\"M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21\" /><path d=\"m5.082 11.09 8.828 8.828\" />",
   "paint-bucket": "<path d=\"M11 7 6 2\" /><path d=\"M18.992 12H2.041\" /><path d=\"M21.145 18.38A3.34 3.34 0 0 1 20 16.5a3.3 3.3 0 0 1-1.145 1.88c-.575.46-.855 1.02-.855 1.595A2 2 0 0 0 20 22a2 2 0 0 0 2-2.025c0-.58-.285-1.13-.855-1.595\" /><path d=\"m8.5 4.5 2.148-2.148a1.205 1.205 0 0 1 1.704 0l7.296 7.296a1.205 1.205 0 0 1 0 1.704l-7.592 7.592a3.615 3.615 0 0 1-5.112 0l-3.888-3.888a3.615 3.615 0 0 1 0-5.112L5.67 7.33\" />",
   "pipette": "<path d=\"m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12\" /><path d=\"m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z\" /><path d=\"m2 22 .414-.414\" />",
@@ -579,7 +828,27 @@ export const ICONS = {
   "type": "<path d=\"M12 4v16\" /><path d=\"M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2\" /><path d=\"M9 20h6\" />",
   "ruler": "<path d=\"M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z\" /><path d=\"m14.5 12.5 2-2\" /><path d=\"m11.5 9.5 2-2\" /><path d=\"m8.5 6.5 2-2\" /><path d=\"m17.5 15.5 2-2\" />",
   "grip": "<circle cx=\"12\" cy=\"5\" r=\"1\" /><circle cx=\"19\" cy=\"5\" r=\"1\" /><circle cx=\"5\" cy=\"5\" r=\"1\" /><circle cx=\"12\" cy=\"12\" r=\"1\" /><circle cx=\"19\" cy=\"12\" r=\"1\" /><circle cx=\"5\" cy=\"12\" r=\"1\" /><circle cx=\"12\" cy=\"19\" r=\"1\" /><circle cx=\"19\" cy=\"19\" r=\"1\" /><circle cx=\"5\" cy=\"19\" r=\"1\" />",
+  "dots-square": "<circle fill=\"currentColor\" cx=\"7\" cy=\"7\" r=\"2\" /><circle fill=\"currentColor\" cx=\"17\" cy=\"7\" r=\"2\" /><circle fill=\"currentColor\" cx=\"7\" cy=\"17\" r=\"2\" /><circle fill=\"currentColor\" cx=\"17\" cy=\"17\" r=\"2\" />",
+  "dots-diamond": "<circle fill=\"currentColor\" cx=\"12\" cy=\"5\" r=\"2\" /><circle fill=\"currentColor\" cx=\"19\" cy=\"12\" r=\"2\" /><circle fill=\"currentColor\" cx=\"12\" cy=\"19\" r=\"2\" /><circle fill=\"currentColor\" cx=\"5\" cy=\"12\" r=\"2\" />",
+  "dots-three": "<circle fill=\"currentColor\" cx=\"5\" cy=\"12\" r=\"2\" /><circle fill=\"currentColor\" cx=\"12\" cy=\"12\" r=\"2\" /><circle fill=\"currentColor\" cx=\"19\" cy=\"12\" r=\"2\" />",
+  "link": "<path d=\"m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13\" /><path d=\"m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11\" /><path d=\"m9 15 6-6\" />",
   "align-justify": "<path d=\"M3 5h18\" /><path d=\"M3 12h18\" /><path d=\"M3 19h18\" />",
+  "crosshatch": "<path d=\"M5 11 11 5M5 17 17 5M7 19 19 7M13 19l6-6\" /><path d=\"M13 5l6 6M7 5l12 12M5 7l12 12M5 13l6 6\" />",
+  "crosshatch-sparse": "<path d=\"M5 13l8-8M11 19l8-8M11 5l8 8M5 11l8 8\" />",
+  "crosshatch-large": "<path d=\"M3 9.5 9.5 3M3 16.5 16.5 3M7.5 21 21 7.5M14.5 21l6.5-6.5\" /><path d=\"M14.5 3 21 9.5M7.5 3 21 16.5M3 7.5 16.5 21M3 14.5 9.5 21\" />",
+  "double-line-h": "<path d=\"M4 9h16M4 15h16\" />",
+  "double-line-v": "<path d=\"M9 4v16M15 4v16\" />",
+  "double-line-diag": "<g transform=\"rotate(-45 12 12)\"><path d=\"M4 9h16M4 15h16\" /></g>",
+  "triple-line-h": "<path d=\"M4 6h16M4 12h16M4 18h16\" />",
+  "triple-line-v": "<path d=\"M6 4v16M12 4v16M18 4v16\" />",
+  "triple-line-diag": "<g transform=\"rotate(-45 12 12)\"><path d=\"M4 6h16M4 12h16M4 18h16\" /></g>",
+  "lines-cross-2": "<path d=\"M4 9h16M4 15h16M9 4v16M15 4v16\" />",
+  "lines-cross-3": "<path d=\"M4 6h16M4 12h16M4 18h16M6 4v16M12 4v16M18 4v16\" />",
+  "lines-cross-2-diag": "<g transform=\"rotate(45 12 12)\"><path d=\"M4 9h16M4 15h16M9 4v16M15 4v16\" /></g>",
+  "lines-cross-3-diag": "<g transform=\"rotate(45 12 12)\"><path d=\"M4 6h16M4 12h16M4 18h16M6 4v16M12 4v16M18 4v16\" /></g>",
+  "gradient-steps": "<rect fill=\"currentColor\" stroke=\"none\" x=\"3\" y=\"3\" width=\"18\" height=\"6\" /><rect fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" x=\"3\" y=\"9\" width=\"18\" height=\"6\" /><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />",
+  "gradient-steps-noborder": "<rect fill=\"currentColor\" stroke=\"none\" x=\"3\" y=\"3\" width=\"18\" height=\"6\" /><rect fill=\"currentColor\" fill-opacity=\"0.5\" stroke=\"none\" x=\"3\" y=\"9\" width=\"18\" height=\"6\" />",
+  "badge": "<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76\" />",
   "sun-dim": "<circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 4h.01\" /><path d=\"M20 12h.01\" /><path d=\"M12 20h.01\" /><path d=\"M4 12h.01\" /><path d=\"M17.657 6.343h.01\" /><path d=\"M17.657 17.657h.01\" /><path d=\"M6.343 17.657h.01\" /><path d=\"M6.343 6.343h.01\" />",
   "circle-dashed": "<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\" /><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\" /><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\" /><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\" /><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\" /><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\" /><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\" /><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\" />",
   "waves": "<path d=\"M2 12q2.5 2 5 0t5 0 5 0 5 0\" /><path d=\"M2 19q2.5 2 5 0t5 0 5 0 5 0\" /><path d=\"M2 5q2.5 2 5 0t5 0 5 0 5 0\" />",
@@ -589,6 +858,7 @@ export const ICONS = {
   "spline": "<circle cx=\"19\" cy=\"5\" r=\"2\" /><circle cx=\"5\" cy=\"19\" r=\"2\" /><path d=\"M5 17A12 12 0 0 1 17 5\" />",
   "layout-panel-left": "<rect width=\"7\" height=\"18\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" />",
   "square-split-horizontal": "<path d=\"M12 2v20\" /><path d=\"M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3\" /><path d=\"M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3\" />",
+  "focus-lines": "<path d=\"M17.50 12.00L23.00 12.00M18.93 14.87L22.16 16.21M15.89 15.89L19.78 19.78M14.87 18.93L16.21 22.16M12.00 17.50L12.00 23.00M9.13 18.93L7.79 22.16M8.11 15.89L4.22 19.78M5.07 14.87L1.84 16.21M6.50 12.00L1.00 12.00M5.07 9.13L1.84 7.79M8.11 8.11L4.22 4.22M9.13 5.07L7.79 1.84M12.00 6.50L12.00 1.00M14.87 5.07L16.21 1.84M15.89 8.11L19.78 4.22M18.93 9.13L22.16 7.79\" />",
   "loader": "<path d=\"M12 2v4\" /><path d=\"m16.2 7.8 2.9-2.9\" /><path d=\"M18 12h4\" /><path d=\"m16.2 16.2 2.9 2.9\" /><path d=\"M12 18v4\" /><path d=\"m4.9 19.1 2.9-2.9\" /><path d=\"M2 12h4\" /><path d=\"m4.9 4.9 2.9 2.9\" />",
   "wind": "<path d=\"M12.8 19.6A2 2 0 1 0 14 16H2\" /><path d=\"M17.5 8a2.5 2.5 0 1 1 2 4H2\" /><path d=\"M9.8 4.4A2 2 0 1 1 11 8H2\" />",
   "sparkle": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />",
