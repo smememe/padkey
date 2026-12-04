@@ -963,7 +963,7 @@ function slotEditor(key, n, isKnob) {
   if (inherited) {
     const note = document.createElement('div');
     note.className = 'inherited-banner';
-    note.textContent = '共通プロファイルから引き継ぎ中 (変更するとこのアプリ専用になります)';
+    note.textContent = '共通プロファイルにて設定あり。変更するとこのアプリ専用の設定が適用されます。';
     card.append(note);
   } else if (!isCommonProfile() && own && commonBindingOf(key)) {
     const row = document.createElement('div');
