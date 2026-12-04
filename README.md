@@ -31,7 +31,7 @@ FM-1 用の改造ファームウェアは、M-VAVE が [FM1 Open](https://github
 ## インストール方法
 
 ### Mac
-1. BOOTH または [GitHub Releases](https://github.com/smememe/padkey/releases) から `.dmg` をダウンロードします。
+1. BOOTH または [GitHub Releases](https://github.com/smememe/padkey/releases) から `.dmg` (`PadKey_..._aarch64.dmg`) をダウンロードします。
 2. `.dmg` を開き、PadKey を「アプリケーション」フォルダへドラッグします。
 3. 初めて開くとき、アプリに悪質なソフトウェアがないか Apple で確認できない、という内容の警告が出ます。Apple の公証を受けていないフリーウェアのためです。
    1. 警告ダイアログの「完了」を押して閉じます (「ゴミ箱に入れる」は押さないでください)。
