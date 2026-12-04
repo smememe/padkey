@@ -209,6 +209,7 @@ body.list-open .appbar-lead { width: 16px; }
 .control.assigned.inherited { opacity: .55; }
 .control.assigned.inherited .face, .control.assigned.inherited .face-border { stroke-dasharray: 4 3; }
 .control .assign.inherited-text { opacity: .55; }
+.control.tap-no-action .assign:not(.long), .control .assign.no-action, .control.tap-no-action .assign-icon { fill: #8f8a99; color: #8f8a99; font-weight: 500; }
 .control .pointer { stroke: #d4d4d8; stroke-width: 2; }
 .control text { pointer-events: none; }
 .control .name { fill: var(--md-on-surface); font-size: 12px; }
@@ -321,7 +322,7 @@ body.list-open .appbar-lead { width: 16px; }
 .settings-check { font-size: 14px; color: var(--md-on-surface); }
 .settings-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-version { font-size: 13px; color: var(--md-on-surface-variant); font-variant-numeric: tabular-nums; }
-.settings-support-note { flex: 1; font-size: 12px; color: var(--md-on-surface-variant); }
+#settings-support-row { justify-content: flex-end; }
 .settings-update-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--md-surface-container); color: var(--md-on-surface-variant); font-size: 12px; line-height: 18px; }
 .settings-update-status.has-update { background: rgba(208, 188, 255, .12); color: var(--md-on-surface); }
 .settings-update-status.error { color: var(--md-error); }

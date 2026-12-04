@@ -214,12 +214,14 @@ function displayText(key) {
   const b = bindingOf(key);
   if (!b) return null;
   const inherited = isInherited(key);
-  const tap = b.press ? (b.label || actionText(b.press)) : (b.label && !b.longPress ? b.label : null);
+  // A title without an action is still shown, greyed out, so the owner sees it does nothing yet.
+  const tap = b.press ? (b.label || actionText(b.press)) : (b.label || null);
+  const tapNoAction = !b.press && Boolean(b.label || b.icon);
   const long = b.longPress ? (b.longLabel || actionText(b.longPress)) : null;
   const icon = b.icon || null;
   if (!tap && !long && !icon) return null;
-  if (!long && !inherited && !icon) return tap;
-  return { tap, long, inherited, icon };
+  if (!long && !inherited && !icon && !tapNoAction) return tap;
+  return { tap, long, inherited, icon, tapNoAction };
 }
 
 // ---------- menus and messages ----------

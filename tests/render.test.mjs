@@ -299,4 +299,20 @@ describe('render.js icon and label layout', () => {
       assert.ok(num(name, 'y') + half <= c.y + c.h / 2, `${c.id} title stays in the upper half`);
     }
   });
+
+  test('a title without a tap action is shown but marked as having no action', () => {
+    const controls = [
+      { id: 'key.1', kind: 'key', label: 'C4', x: 20, y: 20, w: 47, h: 104 },
+      { id: 'key.2', kind: 'key', label: 'D4', x: 80, y: 20, w: 47, h: 104 },
+    ];
+    const svg = renderLayout(makeLayout(controls), id => (id === 'key.1'
+      ? { tap: 'スパッタリング', long: 'きわふわ', icon: 'pen', tapNoAction: true }
+      : { tap: 'カケアミ', icon: 'pen', tapNoAction: true }));
+    for (const c of controls) {
+      const g = findControl(svg, c.id);
+      assert.ok(hasClass(g, 'tap-no-action'), `${c.id} marked`);
+      assert.ok(findIcon(g), `${c.id} icon`);
+      assert.ok(findAssignTexts(g).length >= 1, `${c.id} title shown`);
+    }
+  });
 });
