@@ -151,6 +151,15 @@ fn scan_loop(
         let now_wall = SystemTime::now();
         let now_mono = Instant::now();
         if is_sleep_wake(prev_wall, now_wall, prev_mono, now_mono) {
+            // Logged so a false detection (App Nap, heavy load) can be told apart from a real sleep.
+            let wall = now_wall.duration_since(prev_wall).unwrap_or(Duration::ZERO);
+            let mono = now_mono.saturating_duration_since(prev_mono);
+            crate::diag_log(&format!(
+                "sleep_wake wall={}ms mono={}ms ports={}",
+                wall.as_millis(),
+                mono.as_millis(),
+                connections.len()
+            ));
             if !connections.is_empty() {
                 connections.clear();
                 on_disconnect();

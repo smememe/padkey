@@ -960,13 +960,10 @@ fn attach_about_and_help<R: tauri::Runtime>(
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
 const DIAG_LOG_MAX_BYTES: usize = 64 * 1024;
 
-#[cfg(target_os = "windows")]
 static DIAG_LOG_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
-#[cfg(target_os = "windows")]
 fn init_diag_log(path: std::path::PathBuf) {
     let _ = DIAG_LOG_PATH.set(path);
     diag_log("startup");
@@ -987,8 +984,7 @@ fn init_diag_log(path: std::path::PathBuf) {
     }));
 }
 
-#[cfg(target_os = "windows")]
-fn diag_log(event: &str) {
+pub(crate) fn diag_log(event: &str) {
     if let Some(path) = DIAG_LOG_PATH.get() {
         append_diag_log(path, event, DIAG_LOG_MAX_BYTES);
     }
@@ -996,7 +992,6 @@ fn diag_log(event: &str) {
 
 /// Appends one timestamped lifecycle line to a size-bounded diagnostic log file.
 /// Never logs user input, keystrokes, or configuration secrets.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn append_diag_log(path: &std::path::Path, event: &str, max_bytes: usize) {
     use std::io::Write;
     static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
@@ -1772,7 +1767,6 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .map_err(|e| format!("設定フォルダが見つかりません: {e}"))?;
-            #[cfg(target_os = "windows")]
             init_diag_log(dir.join("padkey.log"));
             if let Some(w) = app.get_webview_window("main") {
                 configure_main_window(&w);
@@ -1867,16 +1861,12 @@ pub fn run() {
                 api.prevent_exit();
                 return;
             }
-            #[cfg(target_os = "windows")]
             diag_log(&format!("exit_requested code={code:?}"));
-            #[cfg(not(target_os = "windows"))]
-            let _ = code;
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
             }
         }
         RunEvent::Exit => {
-            #[cfg(target_os = "windows")]
             diag_log("exit");
             if let Some(shared) = app_handle.try_state::<Arc<Shared>>() {
                 shared.release_all_keys();
