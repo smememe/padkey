@@ -1160,7 +1160,8 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       state.drafts.set(draftKey, blankAction(type));
       renderInspector();
     },
-    async () => {
+    // Inherited from the common profile: nothing of this profile's own to clear, so no × (as the right-click menu).
+    inherited ? null : async () => {
       stopRecording();
       // Only a saved action asks; an unsaved draft is just dropped.
       if (action && prefs.get('confirmClear', true)) {

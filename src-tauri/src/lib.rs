@@ -1209,12 +1209,27 @@ fn fit_window_to_monitor(w: &tauri::WebviewWindow) {
         ),
         _ => (0.0, 0.0),
     };
-    if let Some((nw, nh)) = fit_window_size_to_work_area(
+    // Shrink to fit, or grow back to the default once there is room again (e.g. moved to a bigger monitor).
+    let (nw, nh) = fit_window_size_to_work_area(
         (DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
         wa_logical,
         frame_overhead,
-    ) {
+    )
+    .unwrap_or((DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT));
+    let current = w
+        .inner_size()
+        .ok()
+        .map(|s| (s.width as f64 / scale, s.height as f64 / scale));
+    if needs_resize(current, (nw, nh)) {
         let _ = w.set_size(tauri::LogicalSize::new(nw, nh));
+    }
+}
+
+/// True when the window's logical inner size differs from `target` (or is unknown).
+fn needs_resize(current: Option<(f64, f64)>, target: (f64, f64)) -> bool {
+    match current {
+        Some((cw, ch)) => (cw - target.0).abs() > 1.0 || (ch - target.1).abs() > 1.0,
+        None => true,
     }
 }
 
@@ -2079,5 +2094,17 @@ mod tests {
             fit_window_size_to_work_area((1280.0, 800.0), (1280.0, 800.0), (0.0, 0.0)),
             None
         );
+    }
+
+    #[test]
+    fn needs_resize_grows_back_after_shrinking() {
+        // Shrunk on a small monitor, now on a big one: grow back to 1280x800.
+        assert!(needs_resize(Some((1264.0, 633.0)), (1280.0, 800.0)));
+        // Already the default size: leave it.
+        assert!(!needs_resize(Some((1280.0, 800.0)), (1280.0, 800.0)));
+        // Rounding from the scale factor is ignored.
+        assert!(!needs_resize(Some((1279.6, 800.4)), (1280.0, 800.0)));
+        // Unknown size: set it.
+        assert!(needs_resize(None, (1280.0, 800.0)));
     }
 }
