@@ -615,6 +615,16 @@ function openControlContextMenu(x, y, inst, ctrl) {
       disabled: !hasOwn,
       action: async () => {
         stopRecording();
+        if (prefs.get('confirmClear', true)) {
+          const ok = await askConfirm(
+            '割り当ての消去',
+            `${ctrl.label} の割り当てを消しますか？元に戻せません。`,
+            '消す',
+            { skippable: true },
+          );
+          if (!ok) return;
+          if ($('#confirm-skip')?.checked) prefs.set('confirmClear', false);
+        }
         try {
           for (const k of keys) {
             state.config = await backend.setBinding(k, null, state.profile);
@@ -1255,11 +1265,16 @@ function closeConfirmModal(accepted) {
   resolve?.(accepted);
 }
 
-function askConfirm(title, message, okLabel = '削除する') {
+/** `skippable` shows a "don't ask again" box; read its state from `#confirm-skip` after the promise resolves. */
+function askConfirm(title, message, okLabel = '削除する', { skippable = false } = {}) {
   stopRecording();
   const modal = $('#confirm-modal');
   if (!modal) return Promise.resolve(true);
   if (confirmResolve) closeConfirmModal(false);
+  const skipRow = $('#confirm-skip-row');
+  if (skipRow) skipRow.hidden = !skippable;
+  const skip = $('#confirm-skip');
+  if (skip) skip.checked = false;
   $('#confirm-title').textContent = title;
   $('#confirm-message').textContent = message;
   $('#confirm-ok').textContent = okLabel;
@@ -1741,6 +1756,8 @@ async function main() {
     const cbLog = $('#settings-show-log');
     const lb = $('#logbox');
     if (cbLog && lb) cbLog.checked = !lb.hidden;
+    const cbClear = $('#settings-confirm-clear');
+    if (cbClear) cbClear.checked = !!prefs.get('confirmClear', true);
     try {
       const s = await backend.getAppSettings?.();
       if (s) {
@@ -1819,6 +1836,7 @@ async function main() {
     }
   });
   $('#settings-show-log')?.addEventListener('change', e => setLogboxVisible(e.target.checked));
+  $('#settings-confirm-clear')?.addEventListener('change', e => prefs.set('confirmClear', e.target.checked));
   $('#settings-export')?.addEventListener('click', async () => {
     try {
       const path = await backend.exportConfig?.();

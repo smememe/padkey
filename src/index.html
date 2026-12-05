@@ -93,6 +93,10 @@
           <input id="settings-show-log" type="checkbox" />
           <span>受信ログを表示する</span>
         </label>
+        <label class="check settings-check">
+          <input id="settings-confirm-clear" type="checkbox" />
+          <span>割り当てを消すときに確認する</span>
+        </label>
       </section>
 
       <section class="settings-section">
@@ -136,6 +140,10 @@
     <div class="modal rename-modal">
       <h2 id="confirm-title" class="modal-title">削除の確認</h2>
       <p id="confirm-message" class="modal-lead"></p>
+      <label id="confirm-skip-row" class="check settings-check" hidden>
+        <input id="confirm-skip" type="checkbox" />
+        <span>今後は確認しない</span>
+      </label>
       <div class="modal-actions">
         <button id="confirm-cancel" type="button" class="btn-text">キャンセル</button>
         <button id="confirm-ok" type="button" class="btn-filled">削除する</button>
