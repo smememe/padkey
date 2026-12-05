@@ -1679,7 +1679,9 @@ async fn try_action(
 #[tauri::command]
 fn accessibility(prompt: bool) -> bool {
     if prompt {
-        let trusted = sender::request_trust();
+        // Open the Accessibility pane directly instead of the system prompt:
+        // the system prompt stays on screen after the user grants access in System Settings.
+        let trusted = sender::is_trusted();
         #[cfg(target_os = "macos")]
         if !trusted {
             let _ = std::process::Command::new("/usr/bin/open")

@@ -110,7 +110,6 @@ mod imp {
     use core_foundation::array::{CFArray, CFArrayRef};
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
     use core_foundation::boolean::CFBoolean;
-    use core_foundation::dictionary::CFDictionary;
     use core_foundation::string::{CFString, CFStringRef};
     use core_graphics::display::CGDisplay;
     use core_graphics::event::{
@@ -124,9 +123,6 @@ mod imp {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
-        fn AXIsProcessTrustedWithOptions(
-            options: core_foundation::dictionary::CFDictionaryRef,
-        ) -> bool;
         fn AXUIElementCreateSystemWide() -> AXUIElementRef;
         fn AXUIElementCopyAttributeValue(
             element: AXUIElementRef,
@@ -348,16 +344,6 @@ mod imp {
 
     pub fn is_trusted() -> bool {
         unsafe { AXIsProcessTrusted() }
-    }
-
-    /// Shows the system prompt that leads to Privacy & Security > Accessibility.
-    pub fn request_trust() -> bool {
-        let key = CFString::new("AXTrustedCheckOptionPrompt");
-        let dict = CFDictionary::from_CFType_pairs(&[(
-            key.as_CFType(),
-            CFBoolean::true_value().as_CFType(),
-        )]);
-        unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
     }
 }
 
@@ -797,10 +783,6 @@ mod imp {
     pub fn is_trusted() -> bool {
         true
     }
-
-    pub fn request_trust() -> bool {
-        true
-    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -827,12 +809,9 @@ mod imp {
     pub fn is_trusted() -> bool {
         true
     }
-    pub fn request_trust() -> bool {
-        true
-    }
 }
 
-pub use imp::{click, is_trusted, mouse_position, post, press_menu, request_trust, type_text};
+pub use imp::{click, is_trusted, mouse_position, post, press_menu, type_text};
 
 #[cfg(test)]
 mod tests {
