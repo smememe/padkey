@@ -34,6 +34,8 @@ const TRAY_SHOW_IN_DOCK: &str = "tray_show_in_dock";
 const TRAY_QUIT: &str = "tray_quit";
 #[cfg(target_os = "macos")]
 const TRAY_SETTINGS: &str = "tray_settings";
+const TRAY_HELP: &str = "tray_help_usage";
+const TRAY_REPORT_BUG: &str = "tray_help_report_bug";
 const IMPORT_CONFIRM_MESSAGE: &str = "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
 const IMPORT_PROFILES_CONFIRM_MESSAGE: &str = "選択したファイルのプロファイルを読み込みます。同じアプリのプロファイルがある場合は上書きされます (登録した機器やほかのプロファイルはそのまま残ります)。読み込みますか? 今の設定は config.json.bak に残ります。";
 
@@ -109,7 +111,8 @@ const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 /// Page opened when the manifest gives no usable URL.
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
 /// note article (tip section) opened by 「作者を支援する」. Empty hides the link.
-const SUPPORT_URL: &str = "https://note.com/smeagol/n/n6bf2cc9d7afd#64f4292e-80c1-4a7a-a101-02f7d829d155";
+const SUPPORT_URL: &str =
+    "https://note.com/smeagol/n/n6bf2cc9d7afd#64f4292e-80c1-4a7a-a101-02f7d829d155";
 const HELP_URL: &str = "https://github.com/smememe/padkey#readme";
 const ISSUES_URL: &str = "https://github.com/smememe/padkey/issues/new/choose";
 const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nPolyForm Shield 1.0.0";
@@ -1415,6 +1418,10 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
         None::<&str>,
     )?;
     let quit_item = MenuItem::with_id(handle, TRAY_QUIT, "PadKey を終了", true, None::<&str>)?;
+    // The window's Help menu is out of reach without the Dock icon, so the tray carries it too.
+    let help_item = MenuItem::with_id(handle, TRAY_HELP, "PadKey の使い方", true, None::<&str>)?;
+    let report_item =
+        MenuItem::with_id(handle, TRAY_REPORT_BUG, "不具合を報告…", true, None::<&str>)?;
     app.manage(AutostartMenuItem(autostart_item.clone()));
 
     #[cfg(target_os = "macos")]
@@ -1443,6 +1450,8 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
                 &autostart_item,
                 &dock_item,
                 &PredefinedMenuItem::separator(handle)?,
+                &help_item,
+                &report_item,
                 &about_item,
                 &quit_item,
             ],
@@ -1460,6 +1469,9 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
                 &import_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &autostart_item,
+                &PredefinedMenuItem::separator(handle)?,
+                &help_item,
+                &report_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &quit_item,
             ],
@@ -1504,6 +1516,17 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
         }
         TRAY_AUTOSTART => {
             toggle_autostart(app);
+            return;
+        }
+        TRAY_HELP | TRAY_REPORT_BUG => {
+            let url = if id == TRAY_HELP {
+                HELP_URL
+            } else {
+                ISSUES_URL
+            };
+            if let Err(e) = sender::open_url(url) {
+                eprintln!("could not open {url}: {e}");
+            }
             return;
         }
         #[cfg(target_os = "macos")]
