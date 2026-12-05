@@ -1918,10 +1918,8 @@ async function main() {
         });
         statusEl.className = 'settings-update-status has-update';
         statusEl.append(msg, openBtn);
-      } else if (!info.latest) {
-        statusEl.textContent = `まだ公開されていません (現在 v${info.current})。`;
       } else {
-        statusEl.textContent = 'アプリは現在最新版です。';
+        statusEl.textContent = `アプリは現在最新版です (v${info.current})。`;
       }
     } catch (err) {
       statusEl.className = 'settings-update-status error';

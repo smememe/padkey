@@ -260,7 +260,7 @@ fn open_release_url(url: String) -> Result<(), String> {
     if !is_allowed_external_url(&url) {
         return Err("許可されていない URL です".into());
     }
-    sender::open_target(&url)
+    sender::open_url(&url)
 }
 
 /// Set by the tray's 「設定…」; taken (and cleared) by the page, so the request survives a window recreate.
@@ -1540,7 +1540,7 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
             } else {
                 ISSUES_URL
             };
-            if let Err(e) = sender::open_target(url) {
+            if let Err(e) = sender::open_url(url) {
                 eprintln!("could not open {url}: {e}");
             }
             return;

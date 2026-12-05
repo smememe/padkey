@@ -71,6 +71,16 @@ pub fn open_target(target: &str) -> Result<(), String> {
     if !path.exists() {
         return Err(format!("見つかりません: {target}"));
     }
+    launch(target)
+}
+
+/// Opens an https URL in the default browser. The caller checks the URL (`is_allowed_external_url`):
+/// `open_target` refuses anything that is not an absolute path.
+pub fn open_url(url: &str) -> Result<(), String> {
+    launch(url.trim())
+}
+
+fn launch(target: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         open_target_windows(target)
