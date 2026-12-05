@@ -108,8 +108,8 @@ const LATEST_MANIFEST_URL: &str =
 const LATEST_MANIFEST_FORMAT: &str = "padkey-latest";
 /// Page opened when the manifest gives no usable URL.
 const RELEASES_PAGE_URL: &str = "https://github.com/smememe/padkey/releases";
-/// note article opened by 「作者を支援する」. Empty until the article is published: the link stays hidden.
-const SUPPORT_URL: &str = "";
+/// note article (tip section) opened by 「作者を支援する」. Empty hides the link.
+const SUPPORT_URL: &str = "https://note.com/smeagol/n/n6bf2cc9d7afd#64f4292e-80c1-4a7a-a101-02f7d829d155";
 const HELP_URL: &str = "https://github.com/smememe/padkey#readme";
 const ISSUES_URL: &str = "https://github.com/smememe/padkey/issues/new/choose";
 const COPYRIGHT: &str = "© 2026 Smeagol Kobayashi\nPolyForm Shield 1.0.0";

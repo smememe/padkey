@@ -230,6 +230,6 @@ npm run build:win    # Mac から Windows 用インストーラーとポータ�
 左手デバイス好きが高じて PadKey を作りました。制作のお役に立てたら嬉しいです。\
 以下の note 記事から投げ銭ができます。
 
-[ note記事URL ]
+https://note.com/smeagol/n/n6bf2cc9d7afd
 
 note の記事へのコメントで「使ったよ！」と教えていただけるのも、とても励みになります。
