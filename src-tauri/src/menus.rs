@@ -304,6 +304,41 @@ pub fn clean_win_menu_title(raw: &str) -> String {
     out.trim().to_string()
 }
 
+/// An app whose icon was not found is looked up again after this long instead of being remembered as
+/// missing: a localized name such as "メモ" (Notes.app) is only found while the app is running, and it
+/// may start after PadKey (at login).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const ICON_MISS_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn icon_misses() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>
+{
+    static MISSES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    > = std::sync::OnceLock::new();
+    MISSES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// True while a lookup for `key` failed less than `ICON_MISS_RETRY` ago.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn icon_missed_recently(key: &str) -> bool {
+    icon_misses()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(key)
+        .is_some_and(|t| t.elapsed() < ICON_MISS_RETRY)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn record_icon_lookup(key: &str, found: bool) {
+    let mut misses = icon_misses().lock().unwrap_or_else(|p| p.into_inner());
+    if found {
+        misses.remove(key);
+    } else {
+        misses.insert(key.to_string(), std::time::Instant::now());
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
@@ -788,15 +823,21 @@ mod imp {
         {
             return cached;
         }
+        if icon_missed_recently(&key) {
+            return None;
+        }
         let bundle = find_bundle_for_name(app_name);
         let url = bundle
             .as_ref()
             .and_then(|b| b.to_str())
             .and_then(icon_for_bundle_path);
-        icon_cache()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(key, url.clone());
+        record_icon_lookup(&key, url.is_some());
+        if url.is_some() {
+            icon_cache()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(key, url.clone());
+        }
         url
     }
 
@@ -1923,11 +1964,17 @@ mod imp {
         {
             return cached;
         }
+        if icon_missed_recently(&key) {
+            return None;
+        }
         let url = find_exe_for_name(clean).and_then(|path| icon_for_exe_path(&path));
-        icon_cache()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(key, url.clone());
+        record_icon_lookup(&key, url.is_some());
+        if url.is_some() {
+            icon_cache()
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(key, url.clone());
+        }
         url
     }
 

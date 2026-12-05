@@ -38,6 +38,7 @@ pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
 }
 
 /// Splits `text` into UTF-16 slices of at most `max_units` code units without splitting surrogate pairs.
+#[cfg(any(target_os = "macos", test))]
 pub fn utf16_chunks(text: &str, max_units: usize) -> Vec<Vec<u16>> {
     let units: Vec<u16> = text.encode_utf16().collect();
     if units.is_empty() || max_units == 0 {
