@@ -688,10 +688,15 @@ function waitEditor(action, commit) {
   input.max = '10';
   input.step = '0.1';
   input.value = String(action.ms / 1000);
-  input.addEventListener('change', () => {
+  // Commit on blur / Enter rather than 'change': WebKit fires 'change' on every arrow-key or spinner step,
+  // and the commit re-renders the editor, which would drop focus after one step.
+  const save = () => {
     const sec = Math.min(10, Math.max(0, Number(input.value) || 0));
-    commit({ ...action, ms: Math.round(sec * 1000) });
-  });
+    const ms = Math.round(sec * 1000);
+    if (ms !== action.ms) commit({ ...action, ms });
+  };
+  input.addEventListener('blur', save);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) save(); });
   row.append(input, el('span', 'unit', '秒'));
   return [row];
 }
