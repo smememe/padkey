@@ -1952,6 +1952,7 @@ async function main() {
     if (e.payload?.error) toast(String(e.payload.error));
   });
   await tauri.event.listen('toggle-log', () => toggleLogbox());
+  await tauri.event.listen('open-settings', () => { if (!state.recording) showSettingsModal(true); });
   log(`設定ファイル: ${state.configPath}`, 'info');
 }
 

@@ -32,6 +32,8 @@ const TRAY_AUTOSTART: &str = "tray_autostart";
 #[cfg(target_os = "macos")]
 const TRAY_SHOW_IN_DOCK: &str = "tray_show_in_dock";
 const TRAY_QUIT: &str = "tray_quit";
+#[cfg(target_os = "macos")]
+const TRAY_SETTINGS: &str = "tray_settings";
 const IMPORT_CONFIRM_MESSAGE: &str = "今の設定 (割り当て・登録した機器・長押しの長さ) はすべて置き換わります。読み込みますか? 今の設定は config.json.bak に残ります。";
 const IMPORT_PROFILES_CONFIRM_MESSAGE: &str = "選択したファイルのプロファイルを読み込みます。同じアプリのプロファイルがある場合は上書きされます (登録した機器やほかのプロファイルはそのまま残ります)。読み込みますか? 今の設定は config.json.bak に残ります。";
 
@@ -1434,10 +1436,14 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
             None::<&str>,
         )?;
         app.manage(ShowInDockMenuItem(dock_item.clone()));
+        // Without the Dock icon the app menu bar is hidden, so Settings and About must be reachable from the tray.
+        let settings_item = MenuItem::with_id(handle, TRAY_SETTINGS, "設定…", true, None::<&str>)?;
+        let about_item = build_about_item(handle)?;
         Menu::with_items(
             handle,
             &[
                 &open_item,
+                &settings_item,
                 &PredefinedMenuItem::separator(handle)?,
                 &export_item,
                 &import_item,
@@ -1445,6 +1451,7 @@ fn setup_tray(app: &tauri::App, initial_show_in_dock: bool) -> tauri::Result<()>
                 &autostart_item,
                 &dock_item,
                 &PredefinedMenuItem::separator(handle)?,
+                &about_item,
                 &quit_item,
             ],
         )?
@@ -1505,6 +1512,12 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
         }
         TRAY_AUTOSTART => {
             toggle_autostart(app);
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        TRAY_SETTINGS => {
+            show_main_window(app);
+            let _ = app.emit("open-settings", ());
             return;
         }
         #[cfg(target_os = "macos")]
