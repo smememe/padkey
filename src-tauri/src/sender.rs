@@ -37,10 +37,37 @@ pub fn menu_title_matches(actual: &str, wanted: &str) -> bool {
     norm(actual) == norm(wanted)
 }
 
+/// Splits `text` into UTF-16 slices of at most `max_units` code units without splitting surrogate pairs.
+pub fn utf16_chunks(text: &str, max_units: usize) -> Vec<Vec<u16>> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if units.is_empty() || max_units == 0 {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    let mut i = 0;
+    while i < units.len() {
+        let mut end = (i + max_units).min(units.len());
+        if end < units.len()
+            && end > i + 1
+            && (0xD800..=0xDBFF).contains(&units[end - 1])
+            && (0xDC00..=0xDFFF).contains(&units[end])
+        {
+            end -= 1;
+        }
+        chunks.push(units[i..end].to_vec());
+        i = end;
+    }
+    chunks
+}
+
 /// Opens an application, file or folder like a double-click (`open` on macOS, `ShellExecuteW` on Windows).
 pub fn open_target(target: &str) -> Result<(), String> {
+    let target = target.trim();
+    if !crate::config::is_absolute_target(target) {
+        return Err("開くアプリかファイルは絶対パスで指定してください".into());
+    }
     let path = std::path::Path::new(target);
-    if path.is_absolute() && !path.exists() {
+    if !path.exists() {
         return Err(format!("見つかりません: {target}"));
     }
     #[cfg(target_os = "windows")]
@@ -51,6 +78,7 @@ pub fn open_target(target: &str) -> Result<(), String> {
     {
         #[cfg(target_os = "macos")]
         let status = std::process::Command::new("/usr/bin/open")
+            .arg("--")
             .arg(target)
             .status();
         #[cfg(not(target_os = "macos"))]
@@ -169,15 +197,15 @@ mod imp {
         Ok(())
     }
 
-    /// Types text as Unicode key events (20 UTF-16 units per event), without the clipboard.
+    /// Types text as Unicode key events (up to 20 UTF-16 units per event, preserving surrogate pairs),
+    /// without the clipboard.
     pub fn type_text(text: &str) -> Result<(), String> {
         let source = source()?;
-        let units: Vec<u16> = text.encode_utf16().collect();
-        for chunk in units.chunks(20) {
+        for chunk in utf16_chunks(text, 20) {
             for down in [true, false] {
                 let ev = CGEvent::new_keyboard_event(source.clone(), 0, down)
                     .map_err(|_| "テキスト入力を作れませんでした (CGEvent)".to_string())?;
-                ev.set_string_from_utf16_unchecked(chunk);
+                ev.set_string_from_utf16_unchecked(&chunk);
                 ev.set_flags(CGEventFlags::empty());
                 ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_EVENT_MARK);
                 ev.post(CGEventTapLocation::HID);
@@ -859,5 +887,25 @@ mod tests {
                 .iter()
                 .any(|e| !e.down && e.modifier_key && e.code == ctrl_code)
         );
+    }
+
+    #[test]
+    fn utf16_chunks_do_not_split_surrogate_pairs() {
+        // 19 ASCII chars + 1 emoji (2 UTF-16 code units) => boundary at 20 would split the surrogate pair.
+        let text = format!("{}😀tail", "a".repeat(19));
+        let chunks = utf16_chunks(&text, 20);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].len(), 19);
+        for chunk in &chunks {
+            assert!(
+                String::from_utf16(chunk).is_ok(),
+                "chunk must be valid UTF-16 without lone surrogates: {chunk:?}"
+            );
+        }
+        let reconstructed: String = chunks
+            .iter()
+            .map(|c| String::from_utf16(c).unwrap())
+            .collect();
+        assert_eq!(reconstructed, text);
     }
 }

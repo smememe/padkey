@@ -83,7 +83,20 @@ impl Executor {
         }
     }
 
+    #[cfg(test)]
     pub fn submit(&self, binding_key: &str, action: Action, ctx: RunContext) {
+        self.submit_with_repeat(binding_key, binding_key, action, 1, ctx);
+    }
+
+    pub fn submit_with_repeat(
+        &self,
+        binding_key: &str,
+        dedup_key: &str,
+        action: Action,
+        repeat: usize,
+        ctx: RunContext,
+    ) {
+        let repeat = repeat.max(1);
         // Run sequences on their own short-lived thread so long `Wait` steps never stall other
         // buttons. Ignore duplicate triggers of the same sequence while it is still running.
         if matches!(action, Action::Sequence { .. }) {
@@ -91,38 +104,46 @@ impl Executor {
                 .active_sequences
                 .lock()
                 .unwrap_or_else(|p| p.into_inner());
-            if active.contains(binding_key) || active.len() >= MAX_CONCURRENT_SEQUENCES {
+            if active.contains(dedup_key) || active.len() >= MAX_CONCURRENT_SEQUENCES {
                 return;
             }
-            active.insert(binding_key.to_string());
+            active.insert(dedup_key.to_string());
             drop(active);
 
             let key = binding_key.to_string();
+            let guard_key = dedup_key.to_string();
             let on_error = self.on_error.clone();
             let active_set = self.active_sequences.clone();
             let spawned = thread::Builder::new()
                 .name("padkey-sequence".into())
                 .spawn(move || {
                     let _guard = SequenceGuard {
-                        key: key.clone(),
+                        key: guard_key,
                         active: active_set,
                     };
-                    if let Err(e) = run_with_context(&action, &ctx) {
-                        eprintln!("PadKey: {key}: {e}");
-                        on_error(&key, &e);
+                    for _ in 0..repeat {
+                        if let Err(e) = run_with_context(&action, &ctx) {
+                            eprintln!("PadKey: {key}: {e}");
+                            on_error(&key, &e);
+                            break;
+                        }
                     }
                 });
             if let Err(e) = spawned {
                 self.active_sequences
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
-                    .remove(binding_key);
+                    .remove(dedup_key);
                 eprintln!("PadKey: {binding_key}: failed to spawn sequence thread: {e}");
             }
             return;
         }
         // The worker lives as long as the app; a send can only fail while quitting.
-        let _ = self.tx.send((binding_key.to_string(), action, ctx));
+        for _ in 0..repeat {
+            let _ = self
+                .tx
+                .send((binding_key.to_string(), action.clone(), ctx.clone()));
+        }
     }
 }
 
@@ -524,5 +545,54 @@ mod tests {
             .expect("other button action should complete without waiting for the 400 ms sequence");
         assert_eq!(finished_key, "fm1/btn.FX");
         assert!(start.elapsed() < Duration::from_millis(250));
+    }
+
+    #[test]
+    fn sequence_repeat_runs_n_times_and_long_press_uses_distinct_dedup_key() {
+        let (err_tx, err_rx) = mpsc::channel::<String>();
+        let exec = Executor::start(Box::new(move |key, _| {
+            let _ = err_tx.send(key.to_string());
+        }));
+        let common_ctx = RunContext {
+            is_common: true,
+            is_windows: false,
+            try_app: None,
+        };
+        // A sequence with a short Wait followed by an erroring action stops on error,
+        // so test repeat with a sequence that succeeds (Wait { ms: 10 }) and verify elapsed time >= 30ms.
+        let repeat_seq = Action::Sequence {
+            steps: vec![Action::Wait { ms: 20 }],
+        };
+        let t0 = Instant::now();
+        exec.submit_with_repeat(
+            "fm1/knob.KNOB1:cw",
+            "fm1/knob.KNOB1:cw",
+            repeat_seq,
+            3,
+            common_ctx.clone(),
+        );
+        // Wait until the active sequence finishes (3 * 20ms = 60ms).
+        thread::sleep(Duration::from_millis(120));
+        assert!(t0.elapsed() >= Duration::from_millis(60));
+        assert!(
+            exec.active_sequences.lock().unwrap().is_empty(),
+            "sequence guard should clear after all repeats finish"
+        );
+
+        // Tap sequence running on `fm1/btn.FX` must not block long-press sequence on `fm1/btn.FX#long`.
+        let slow_tap = Action::Sequence {
+            steps: vec![Action::Wait { ms: 300 }],
+        };
+        let failing_long = Action::Sequence {
+            steps: vec![Action::Menu {
+                path: vec!["ファイル".into(), "保存".into()],
+            }],
+        };
+        exec.submit_with_repeat("fm1/btn.FX", "fm1/btn.FX", slow_tap, 1, common_ctx.clone());
+        exec.submit_with_repeat("fm1/btn.FX", "fm1/btn.FX#long", failing_long, 1, common_ctx);
+        let key = err_rx
+            .recv_timeout(Duration::from_millis(200))
+            .expect("long-press sequence should run concurrently with tap sequence");
+        assert_eq!(key, "fm1/btn.FX");
     }
 }

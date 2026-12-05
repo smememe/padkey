@@ -7,6 +7,7 @@ import {
   actionBody,
   availableActionTypes,
   availableStepTypes,
+  cancelCountdown,
   isMenuAllowed,
   normalizeAppId,
   typeChips,
@@ -42,6 +43,13 @@ class FakeEl {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = [...nodes]; }
   addEventListener(ev, fn) { this.listeners.set(ev, fn); }
+  querySelector(sel) {
+    const cls = sel.startsWith('.') ? sel.slice(1) : null;
+    const found = walk(this, e => (cls ? hasClass(e, cls) : e.tag === sel))[0];
+    if (found) return found;
+    if (sel === 'input' && this.innerHTML.includes('<input')) return new FakeEl('input');
+    return null;
+  }
 }
 
 function walk(root, pred, out = []) {
@@ -61,7 +69,10 @@ describe('menu action profile restrictions', () => {
   before(() => {
     hadDocument = Object.hasOwn(globalThis, 'document');
     prevDocument = globalThis.document;
-    globalThis.document = { createElement: tag => new FakeEl(tag) };
+    globalThis.document = {
+      body: new FakeEl('body'),
+      createElement: tag => new FakeEl(tag),
+    };
   });
 
   after(() => {
@@ -311,5 +322,45 @@ describe('menu action profile restrictions', () => {
       if (hadWindow) globalThis.window = prevWindow;
       else delete globalThis.window;
     }
+  });
+
+  test('cancelCountdown aborts Try and mouse position countdowns without firing', async () => {
+    let tryCalls = 0;
+    let mousePosCalls = 0;
+    let changeCalls = 0;
+    const baseCtx = {
+      isCommonProfile: false,
+      isMacos: true,
+      onChange: () => { changeCalls += 1; },
+      onDraft: () => {},
+      toast: () => {},
+      backend: {
+        tryAction: async () => { tryCalls += 1; },
+        mousePosition: async () => { mousePosCalls += 1; return [10, 20]; },
+      },
+      recording: { get: () => null, set: () => {} },
+    };
+
+    const seqBody = actionBody({
+      type: 'sequence',
+      steps: [{ type: 'key', key: 'KeyS', mods: ['cmd'], hold: false }],
+    }, baseCtx);
+    const tryBtn = walk(seqBody, e => e.tag === 'button' && e.textContent === '試す')[0];
+    assert.ok(tryBtn);
+    const tryRun = tryBtn.listeners.get('click')();
+    cancelCountdown();
+    await tryRun;
+    assert.equal(tryCalls, 0, 'cancelled Try countdown must not call tryAction');
+    assert.equal(tryBtn.textContent, '試す');
+
+    const mouseBody = actionBody({ type: 'mouse', x: null, y: null, button: 'left', clicks: 1, restore: true }, baseCtx);
+    const recBtn = walk(mouseBody, e => e.tag === 'button' && e.textContent === '位置を記録')[0];
+    assert.ok(recBtn);
+    const recRun = recBtn.listeners.get('click')();
+    cancelCountdown();
+    await recRun;
+    assert.equal(mousePosCalls, 0, 'cancelled mouse position countdown must not query mousePosition');
+    assert.equal(changeCalls, 0, 'cancelled mouse position countdown must not save coordinates');
+    assert.equal(recBtn.textContent, '位置を記録');
   });
 });

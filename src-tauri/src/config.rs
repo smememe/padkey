@@ -81,6 +81,25 @@ pub const TEXT_MAX: usize = 2000;
 pub const SEQUENCE_MAX: usize = 50;
 pub const WAIT_MAX_MS: u32 = 10_000;
 pub const OPEN_MAX: usize = 1024;
+pub const SHIFT_MIN: i32 = -127;
+pub const SHIFT_MAX: i32 = 127;
+
+/// Checks whether `target` is an absolute filesystem path (POSIX `/...`, Windows `C:\...` / `C:/...`,
+/// or UNC `\\...`) without control characters, so shared profiles cannot smuggle CLI options or URL schemes.
+pub fn is_absolute_target(target: &str) -> bool {
+    let t = target.trim();
+    if t.is_empty() || t.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    if t.starts_with('/') || t.starts_with("\\\\") {
+        return true;
+    }
+    let bytes = t.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
 
 /// Checks one action. `in_sequence`: waits are only allowed inside a sequence, and sequences
 /// do not nest.
@@ -117,6 +136,9 @@ pub fn validate_action(a: &Action, in_sequence: bool) -> Result<(), String> {
         Action::Open { target } => {
             if target.trim().is_empty() || target.chars().count() > OPEN_MAX {
                 return Err("開くアプリかファイルを選んでください".into());
+            }
+            if !is_absolute_target(target) {
+                return Err("開くアプリかファイルは絶対パスで指定してください".into());
             }
         }
         Action::Wait { ms } => {
@@ -192,6 +214,7 @@ impl Binding {
             && blank(&self.long_icon)
             && self.press.is_none()
             && self.long_press.is_none()
+            && self.repeat.unwrap_or(1) <= 1
     }
 }
 
@@ -245,10 +268,20 @@ impl ProfileBundle {
             return Err("プロファイルが 1 つも含まれていません".into());
         }
         let mut ids = std::collections::HashSet::new();
+        let mut apps = std::collections::HashSet::new();
         for p in &self.profiles {
             validate_profile(p)?;
             if !ids.insert(p.id.clone()) {
                 return Err(format!("同じプロファイル ID が重複しています ({})", p.id));
+            }
+            if p.id != COMMON_PROFILE {
+                let app_key = normalize_app_id(p.app.as_deref().unwrap_or(&p.name));
+                if !app_key.is_empty() && !apps.insert(app_key) {
+                    return Err(format!(
+                        "同じ対象アプリのプロファイルが重複しています ({})",
+                        p.app.as_deref().unwrap_or(&p.name)
+                    ));
+                }
             }
         }
         Ok(())
@@ -295,16 +328,21 @@ pub fn merge_profiles(existing: &[Profile], incoming: Vec<Profile>) -> Vec<Profi
             continue;
         }
         let inc_app = normalize_app_id(inc.app.as_deref().unwrap_or(&inc.name));
-        if let Some(slot) = out.iter_mut().find(|p| {
-            p.id != COMMON_PROFILE
-                && (p.id == inc.id
-                    || (!inc_app.is_empty()
-                        && normalize_app_id(p.app.as_deref().unwrap_or(&p.name)) == inc_app))
-        }) {
-            *slot = Profile {
-                id: slot.id.clone(),
-                ..inc
-            };
+        let by_app = if !inc_app.is_empty() {
+            out.iter().position(|p| {
+                p.id != COMMON_PROFILE
+                    && normalize_app_id(p.app.as_deref().unwrap_or(&p.name)) == inc_app
+            })
+        } else {
+            None
+        };
+        let target_idx = by_app.or_else(|| {
+            out.iter()
+                .position(|p| p.id != COMMON_PROFILE && p.id == inc.id)
+        });
+        if let Some(idx) = target_idx {
+            let keep_id = out[idx].id.clone();
+            out[idx] = Profile { id: keep_id, ..inc };
         } else {
             out.push(inc);
         }
@@ -378,7 +416,7 @@ impl Config {
                 return false;
             }
             let target = p.app.as_deref().unwrap_or(&p.name);
-            app_matches(target, &needle) || app_matches(&p.name, &needle)
+            app_matches(target, &needle)
         })
     }
 
@@ -436,6 +474,32 @@ impl Config {
         }
         if self.profile(COMMON_PROFILE).is_none() {
             return Err("共通プロファイルがありません".into());
+        }
+        let mut device_ids = std::collections::HashSet::new();
+        for d in &self.devices {
+            if d.id.trim().is_empty() {
+                return Err("機器の ID が空です".into());
+            }
+            if !device_ids.insert(d.id.clone()) {
+                return Err(format!("同じ機器 ID が重複しています ({})", d.id));
+            }
+            if d.name.trim().is_empty() || d.name.chars().count() > LABEL_MAX {
+                return Err(format!("機器名は 1〜{LABEL_MAX} 文字にしてください"));
+            }
+            if !crate::layouts::is_known_layout(&d.layout) {
+                return Err(format!("未対応の機器レイアウトです ({})", d.layout));
+            }
+            if let Some(ch) = d.channel
+                && !(1..=16).contains(&ch)
+            {
+                return Err(format!("MIDI チャンネルは 1〜16 にしてください ({ch})"));
+            }
+            if !(SHIFT_MIN..=SHIFT_MAX).contains(&d.shift) {
+                return Err(format!(
+                    "ノートのずらし量は {SHIFT_MIN}〜{SHIFT_MAX} にしてください ({})",
+                    d.shift
+                ));
+            }
         }
         let mut ids = std::collections::HashSet::new();
         for p in &self.profiles {
@@ -980,5 +1044,147 @@ mod tests {
             cfg.effective_binding_with_source("app:csp", "fm1/btn.SEL"),
             None
         );
+    }
+
+    #[test]
+    fn repeat_alone_keeps_binding_non_empty() {
+        assert!(Binding::default().is_empty());
+        assert!(
+            Binding {
+                repeat: Some(1),
+                ..Default::default()
+            }
+            .is_empty()
+        );
+        assert!(
+            !Binding {
+                repeat: Some(5),
+                ..Default::default()
+            }
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn profile_for_app_ignores_display_name_when_app_is_set() {
+        let mut cfg = Config::default();
+        cfg.profiles.push(Profile {
+            id: "app:photoshop".into(),
+            name: "Finder".into(),
+            app: Some("Adobe Photoshop".into()),
+            bindings: BTreeMap::new(),
+        });
+        assert!(cfg.profile_for_app("Finder").is_none());
+        assert_eq!(
+            cfg.profile_for_app("Adobe Photoshop")
+                .map(|p| p.id.as_str()),
+            Some("app:photoshop")
+        );
+    }
+
+    #[test]
+    fn validate_checks_devices_and_open_paths_and_bundle_duplicate_apps() {
+        // Invalid device ID / layout / channel / shift
+        let mut dup = Config::default();
+        dup.devices.push(dup.devices[0].clone());
+        assert!(dup.validate().is_err());
+
+        let mut bad_layout = Config::default();
+        bad_layout.devices[0].layout = "unknown-device".into();
+        assert!(bad_layout.validate().is_err());
+
+        let mut bad_ch = Config::default();
+        bad_ch.devices[0].channel = Some(0);
+        assert!(bad_ch.validate().is_err());
+        bad_ch.devices[0].channel = Some(17);
+        assert!(bad_ch.validate().is_err());
+
+        let mut bad_shift = Config::default();
+        bad_shift.devices[0].shift = i32::MAX;
+        assert!(bad_shift.validate().is_err());
+
+        // Action::Open requires absolute filesystem path
+        assert!(
+            validate_action(
+                &Action::Open {
+                    target: "/Applications/Safari.app".into()
+                },
+                false
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_action(
+                &Action::Open {
+                    target: r"C:\Windows\notepad.exe".into()
+                },
+                false
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_action(
+                &Action::Open {
+                    target: r"\\server\share\file.txt".into()
+                },
+                false
+            )
+            .is_ok()
+        );
+        for bad in [
+            "-a",
+            "relative/path",
+            "https://example.com",
+            "file:///etc/passwd",
+            "/tmp/\nfoo",
+        ] {
+            assert!(
+                validate_action(&Action::Open { target: bad.into() }, false).is_err(),
+                "{bad:?} should be rejected for Action::Open"
+            );
+        }
+
+        // ProfileBundle rejects duplicate normalized app targets
+        let p1 = Profile {
+            id: "app:one".into(),
+            name: "Photoshop 1".into(),
+            app: Some("/Applications/Photoshop.app".into()),
+            bindings: BTreeMap::new(),
+        };
+        let p2 = Profile {
+            id: "app:two".into(),
+            name: "Photoshop 2".into(),
+            app: Some("Photoshop.exe".into()),
+            bindings: BTreeMap::new(),
+        };
+        assert!(ProfileBundle::new(vec![p1, p2]).validate().is_err());
+
+        // merge_profiles prefers app match over id match when they differ
+        let existing = vec![
+            Config::default().profiles.remove(0),
+            Profile {
+                id: "app:a".into(),
+                name: "App A".into(),
+                app: Some("AppA".into()),
+                bindings: BTreeMap::new(),
+            },
+            Profile {
+                id: "app:b".into(),
+                name: "App B".into(),
+                app: Some("AppB".into()),
+                bindings: BTreeMap::new(),
+            },
+        ];
+        let incoming = vec![Profile {
+            id: "app:a".into(),
+            name: "App B Updated".into(),
+            app: Some("AppB".into()),
+            bindings: BTreeMap::new(),
+        }];
+        let merged = merge_profiles(&existing, incoming);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[1].name, "App A");
+        assert_eq!(merged[2].name, "App B Updated");
+        assert_eq!(merged[2].id, "app:b");
     }
 }

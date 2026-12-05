@@ -4,7 +4,7 @@ import {
 import { renderLayout } from './js/render.js';
 import { ICON_GROUPS, ICONS } from './js/icon-data.js';
 import { isMacosPlatform, setIsMacos, shortcutText, isImeKey } from './js/keys.js';
-import { actionBody, actionText, blankAction, typeChips } from './js/actions-ui.js';
+import { actionBody, actionText, blankAction, cancelCountdown, typeChips } from './js/actions-ui.js';
 
 const tauri = window.__TAURI__;
 const LAYOUT_IDS = ['fm1', 'smc-pad-pocket'];
@@ -549,6 +549,7 @@ async function swapControls(inst, a, b) {
   stopRecording();
   const isKnob = a.kind === 'knob';
   const suffixes = isKnob ? [':cw', ':ccw'] : [''];
+  let swapped = false;
   try {
     for (const s of suffixes) {
       const kA = `${inst.id}/${a.id}${s}`;
@@ -559,8 +560,13 @@ async function swapControls(inst, a, b) {
       state.config = await backend.setBinding(kA, valB ?? null, state.profile);
       state.config = await backend.setBinding(kB, valA ?? null, state.profile);
       for (const k of [kA, kB]) for (const w of ['press', 'longPress']) state.drafts.delete(`${k}|${w}`);
+      swapped = true;
     }
-    log(`${a.label} と ${b.label} の割り当てを入れ替えました`, 'info');
+    if (swapped) {
+      log(`${a.label} と ${b.label} の割り当てを入れ替えました`, 'info');
+    } else if (state.profile !== 'common') {
+      toast('共通プロファイルから引き継いでいる割り当ては、共通プロファイルで入れ替えてください');
+    }
   } catch (e) {
     toast(`入れ替えられませんでした: ${e}`);
   }
@@ -962,7 +968,7 @@ function knobSwapButton(cwKey, ccwKey) {
 /** Editor for one binding key: display name, the press action and (not for knobs) the long press. */
 function slotEditor(key, n, isKnob) {
   const profileId = state.profile;
-  const saveHere = binding => save(key, binding, profileId);
+  const saveHere = (binding, clearDraftKey = null) => save(key, binding, profileId, clearDraftKey);
   const own = ownBindingOf(key);
   const inherited = isInherited(key);
   const b = own ?? (inherited ? commonBindingOf(key) : null) ?? {};
@@ -1001,7 +1007,7 @@ function slotEditor(key, n, isKnob) {
     allowHold: !isKnob && !b.longPress,
     holdNote: b.longPress ? '長押しを設定しているので、押し続ける設定は使えません' : null,
     inherited,
-    onChange: a => saveHere({ ...b, press: a ?? undefined }),
+    onChange: (a, dk) => saveHere({ ...b, press: a ?? undefined }, dk),
   }));
 
   if (isKnob) {
@@ -1042,7 +1048,7 @@ function slotEditor(key, n, isKnob) {
       allowHold: false,
       disabled: longDisabled ? 'タップのアクションが「押し続ける」なので、長押しは使えません' : null,
       inherited,
-      onChange: a => saveHere({ ...b, longPress: a ?? undefined }),
+      onChange: (a, dk) => saveHere({ ...b, longPress: a ?? undefined }, dk),
     });
     fold.append(editor);
     card.append(fold);
@@ -1197,7 +1203,7 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
     profileAppLabel: isCommon ? null : curProf.name,
     preferredApp: isCommon ? null : (curProf.app || curProf.name),
     recording: { get: () => state.recording, set: c => { state.recording = c; } },
-    onChange: a => { state.drafts.delete(draftKey); onChange(a); },
+    onChange: a => onChange(a, draftKey),
     onDraft: a => { state.drafts.set(draftKey, a); renderInspector(); },
   }));
   return wrap;
@@ -1206,13 +1212,15 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
 function stopRecording() {
   state.recording?.abort();
   state.recording = null;
+  cancelCountdown();
 }
 
-async function save(key, binding, targetProfile = state.profile) {
+async function save(key, binding, targetProfile = state.profile, clearDraftKey = null) {
   const clean = Object.fromEntries(Object.entries(binding).filter(([, v]) => v !== undefined && v !== ''));
-  const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.longIcon && !clean.press && !clean.longPress;
+  const empty = !clean.label && !clean.icon && !clean.longLabel && !clean.longIcon && !clean.press && !clean.longPress && !(clean.repeat > 1);
   try {
     state.config = await backend.setBinding(key, empty ? null : clean, targetProfile);
+    if (clearDraftKey) state.drafts.delete(clearDraftKey);
     renderStage();
     renderList();
     renderInspector();

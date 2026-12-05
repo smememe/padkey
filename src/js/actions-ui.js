@@ -125,7 +125,32 @@ function iconButton(svg, title, onClick) {
 let countdownBox = null;
 let countdownHideTimer = null;
 let countdownBusy = false;
+let countdownController = null;
 let lastRecordedUntil = 0;
+
+/** Cancels any active 3-second countdown ("試す" or mouse position recording). */
+export function cancelCountdown() {
+  if (countdownController) {
+    countdownController.abort();
+    countdownController = null;
+    hideCountdown();
+  }
+}
+
+function sleepAbortable(ms, signal) {
+  return new Promise(resolve => {
+    if (signal?.aborted) { resolve(); return; }
+    const id = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(id);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function showCountdown(numText, subText) {
   clearTimeout(countdownHideTimer);
@@ -251,6 +276,8 @@ function tryButton(action, ctx) {
   };
   b.addEventListener('click', async () => {
     if (countdownBusy || inheritedCommonMenu) return;
+    const ctrl = new AbortController();
+    countdownController = ctrl;
     countdownBusy = true;
     b.disabled = true;
     try {
@@ -258,15 +285,21 @@ function tryButton(action, ctx) {
         for (let n = 3; n > 0; n--) {
           b.textContent = `${n}…`;
           showCountdown(String(n), 'アクションを実行します');
-          await new Promise(r => setTimeout(r, 1000));
+          await sleepAbortable(1000, ctrl.signal);
+          if (ctrl.signal.aborted) return;
         }
         b.textContent = '試す';
+        if (countdownController === ctrl) countdownController = null;
         finishCountdown('実行', actionText(action), 600);
+      } else if (countdownController === ctrl) {
+        countdownController = null;
       }
       await ctx.backend.tryAction(action, 0, tryOpts);
     } catch (e) {
-      ctx.toast(String(e));
+      if (!ctrl.signal.aborted) ctx.toast(String(e));
     } finally {
+      if (countdownController === ctrl) countdownController = null;
+      b.textContent = '試す';
       b.disabled = !isComplete(action) || inheritedCommonMenu;
       countdownBusy = false;
     }
@@ -510,25 +543,33 @@ function mouseEditor(action, commit, ctx, inSequence) {
   rec.title = '押してから 3 秒以内に、クリックしたい場所へマウスを動かしてください';
   rec.addEventListener('click', async () => {
     if (countdownBusy) return;
+    const ctrl = new AbortController();
+    countdownController = ctrl;
     countdownBusy = true;
     rec.disabled = true;
     try {
       for (let n = 3; n > 0; n--) {
         rec.textContent = `${n} 秒後に記録…`;
         showCountdown(String(n), 'マウスの位置を記録します');
-        await new Promise(r => setTimeout(r, 1000));
+        await sleepAbortable(1000, ctrl.signal);
+        if (ctrl.signal.aborted) return;
       }
       const [x, y] = await ctx.backend.mousePosition();
+      if (ctrl.signal.aborted) return;
+      if (countdownController === ctrl) countdownController = null;
       const coordText = `x ${Math.round(x)} / y ${Math.round(y)}`;
       lastRecordedUntil = Date.now() + 1400;
       finishCountdown(coordText, '記録しました', 900);
       commit({ ...action, x, y });
     } catch (e) {
-      hideCountdown();
-      ctx.toast(String(e));
+      if (!ctrl.signal.aborted) {
+        hideCountdown();
+        ctx.toast(String(e));
+      }
+    } finally {
+      if (countdownController === ctrl) countdownController = null;
       rec.disabled = false;
       rec.textContent = '位置を記録';
-    } finally {
       countdownBusy = false;
     }
   });

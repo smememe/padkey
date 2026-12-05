@@ -461,28 +461,7 @@ fn parse_imported_profiles(
 
 fn backup_current_config(shared: &Shared) -> Result<(), String> {
     let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-    let cur_path = rt.path().clone();
-    let bak_path = cur_path.with_extension("json.bak");
-    if cur_path.exists() {
-        if let Some(dir) = bak_path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("設定フォルダを作れませんでした ({}): {e}", dir.display()))?;
-        }
-        std::fs::copy(&cur_path, &bak_path).map_err(|e| {
-            format!(
-                "今の設定をバックアップできませんでした ({}): {e}",
-                bak_path.display()
-            )
-        })?;
-    } else {
-        config::save(&bak_path, &rt.config).map_err(|e| {
-            format!(
-                "今の設定をバックアップできませんでした ({}): {e}",
-                bak_path.display()
-            )
-        })?;
-    }
-    Ok(())
+    rt.backup_current_config()
 }
 
 /// Reads, validates, backs up (`config.json.bak`), and replaces the current configuration.
@@ -507,13 +486,7 @@ fn import_profiles_from_path(
     })?;
     let bundle = parse_imported_profiles(&text, &src.display().to_string())?;
     let count = bundle.profiles.len();
-    backup_current_config(shared)?;
-    let existing = {
-        let rt = shared.rt.lock().unwrap_or_else(|p| p.into_inner());
-        rt.config.profiles.clone()
-    };
-    let merged = config::merge_profiles(&existing, bundle.profiles);
-    let next_cfg = shared.set_profiles(merged)?;
+    let next_cfg = shared.import_profiles(bundle.profiles)?;
     Ok((next_cfg, count))
 }
 

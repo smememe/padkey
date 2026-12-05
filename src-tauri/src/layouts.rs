@@ -77,6 +77,10 @@ pub fn built_in() -> Vec<Layout> {
         .collect()
 }
 
+pub fn is_known_layout(id: &str) -> bool {
+    built_in().iter().any(|l| l.id == id)
+}
+
 /// A control that received input. `key` is the binding key without the instance:
 /// the control id, or `<id>:cw` / `<id>:ccw` for knob directions.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,11 +117,15 @@ impl Index {
             for c in layouts[li].controls.iter().filter(|c| !c.inactive) {
                 if c.kind == "knob" {
                     if let (Some(cw), Some(ccw)) = (c.note_cw, c.note_ccw) {
-                        notes.insert(cw + inst.shift, (format!("{}:cw", c.id), true));
-                        notes.insert(ccw + inst.shift, (format!("{}:ccw", c.id), true));
+                        if let Some(n) = cw.checked_add(inst.shift) {
+                            notes.insert(n, (format!("{}:cw", c.id), true));
+                        }
+                        if let Some(n) = ccw.checked_add(inst.shift) {
+                            notes.insert(n, (format!("{}:ccw", c.id), true));
+                        }
                     }
-                } else if let Some(n) = c.note {
-                    notes.insert(n + inst.shift, (c.id.clone(), false));
+                } else if let Some(n) = c.note.and_then(|n| n.checked_add(inst.shift)) {
+                    notes.insert(n, (c.id.clone(), false));
                 }
             }
             entries.push((inst.clone(), li, notes));

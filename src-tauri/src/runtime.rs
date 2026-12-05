@@ -44,6 +44,9 @@ struct FiredEvent {
 
 pub struct Shared {
     pub rt: Mutex<Runtime>,
+    /// Serializes `modtap::set_held` + `sender::post` across threads in the exact order state transitions occurred.
+    /// Always acquired while holding `rt` (lock order: `rt` -> `send_lock`), then held across the post after `rt` is dropped.
+    send_lock: Mutex<()>,
     wake: Condvar,
     app: AppHandle,
     executor: Executor,
@@ -91,6 +94,20 @@ impl Runtime {
     }
 
     fn commit(&mut self, next: Config) -> Result<(), String> {
+        if self.load_failed && self.path.exists() {
+            let bak = self.path.with_extension("json.broken.bak");
+            if let Some(dir) = bak.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| {
+                    format!("設定フォルダを作れませんでした ({}): {e}", dir.display())
+                })?;
+            }
+            std::fs::copy(&self.path, &bak).map_err(|e| {
+                format!(
+                    "壊れた設定ファイルを退避できませんでした ({}): {e}",
+                    bak.display()
+                )
+            })?;
+        }
         config::save(&self.path, &next)?;
         self.config = next;
         self.index = Index::new(layouts::built_in(), &self.config.devices);
@@ -119,6 +136,7 @@ impl Shared {
         }));
         let shared = Arc::new(Shared {
             rt: Mutex::new(rt),
+            send_lock: Mutex::new(()),
             wake: Condvar::new(),
             app,
             executor,
@@ -176,6 +194,7 @@ impl Shared {
             (rt.engine.release(&key), prof, from_common)
         };
         let held = rt.engine.held_modifiers();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
         drop(rt);
         modtap::set_held(&held);
         if on {
@@ -198,7 +217,13 @@ impl Shared {
             return;
         }
         let mut error = None;
-        for effect in effects {
+        let dedup_key = if matches!(fired, Some(Fired::LongPress)) {
+            format!("{key}#long")
+        } else {
+            key.to_string()
+        };
+        let mut iter = effects.into_iter().peekable();
+        while let Some(effect) = iter.next() {
             match effect {
                 Effect::Keys(events) => {
                     if let Err(e) = sender::post(&events, held) {
@@ -206,8 +231,22 @@ impl Shared {
                     }
                 }
                 Effect::Run(action) => {
-                    self.executor
-                        .submit(key, action, RunContext::for_current_os(from_common, None))
+                    let mut repeat = 1usize;
+                    while let Some(Effect::Run(next_action)) = iter.peek() {
+                        if next_action == &action {
+                            repeat += 1;
+                            iter.next();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.executor.submit_with_repeat(
+                        key,
+                        &dedup_key,
+                        action,
+                        repeat,
+                        RunContext::for_current_os(from_common, None),
+                    );
                 }
             }
         }
@@ -262,6 +301,7 @@ impl Shared {
                 })
                 .collect();
             let held = rt.engine.held_modifiers();
+            let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
             drop(rt);
             modtap::set_held(&held);
             for (key, prof, from_common, effect) in due_with_profiles {
@@ -274,6 +314,7 @@ impl Shared {
                     Some(Fired::LongPress),
                 );
             }
+            drop(_send_guard);
             rt = self.lock();
         }
     }
@@ -306,6 +347,7 @@ impl Shared {
         let released = rt.release_all_keys();
         let held = rt.engine.held_modifiers();
         let out = rt.config.clone();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
         drop(rt);
         modtap::set_held(&held);
         let _ = sender::post(&released, &held);
@@ -323,6 +365,27 @@ impl Shared {
         }
         let released = rt.release_all_keys();
         let out = rt.config.clone();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
+        drop(rt);
+        modtap::set_held(&[]);
+        let _ = sender::post(&released, &[]);
+        Ok(out)
+    }
+
+    /// Atomically backs up `config.json` (to `config.json.bak`), merges `incoming` profiles, and saves.
+    pub fn import_profiles(&self, incoming: Vec<Profile>) -> Result<Config, String> {
+        let mut rt = self.lock();
+        rt.backup_current_config()?;
+        let mut next = rt.config.clone();
+        next.profiles = config::merge_profiles(&rt.config.profiles, incoming);
+        next.validate()?;
+        rt.commit(next)?;
+        if rt.config.profile(&rt.profile).is_none() {
+            rt.profile = COMMON_PROFILE.into();
+        }
+        let released = rt.release_all_keys();
+        let out = rt.config.clone();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
         drop(rt);
         modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
@@ -333,9 +396,11 @@ impl Shared {
         let mut rt = self.lock();
         let mut next = rt.config.clone();
         next.devices = devices;
+        next.validate()?;
         rt.commit(next)?;
         let released = rt.release_all_keys();
         let out = rt.config.clone();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
         drop(rt);
         modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
@@ -346,6 +411,7 @@ impl Shared {
         let mut rt = self.lock();
         let released = rt.replace_config(next)?;
         let out = rt.config.clone();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
         drop(rt);
         modtap::set_held(&[]);
         let _ = sender::post(&released, &[]);
@@ -378,7 +444,10 @@ impl Shared {
 
     /// Releases any keys currently held down by hold actions (called before the app exits).
     pub fn release_all_keys(&self) {
-        let released = self.lock().release_all_keys();
+        let mut rt = self.lock();
+        let released = rt.release_all_keys();
+        let _send_guard = self.send_lock.lock().unwrap_or_else(|p| p.into_inner());
+        drop(rt);
         modtap::set_held(&[]);
         if !released.is_empty() {
             let _ = sender::post(&released, &[]);
@@ -387,6 +456,30 @@ impl Shared {
 }
 
 impl Runtime {
+    pub fn backup_current_config(&self) -> Result<(), String> {
+        let bak_path = self.path.with_extension("json.bak");
+        if self.path.exists() {
+            if let Some(dir) = bak_path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| {
+                    format!("設定フォルダを作れませんでした ({}): {e}", dir.display())
+                })?;
+            }
+            std::fs::copy(&self.path, &bak_path).map_err(|e| {
+                format!(
+                    "今の設定をバックアップできませんでした ({}): {e}",
+                    bak_path.display()
+                )
+            })?;
+        } else {
+            config::save(&bak_path, &self.config).map_err(|e| {
+                format!(
+                    "今の設定をバックアップできませんでした ({}): {e}",
+                    bak_path.display()
+                )
+            })?;
+        }
+        Ok(())
+    }
     pub fn replace_config(&mut self, next: Config) -> Result<Vec<KeyEvent>, String> {
         next.validate()?;
         self.commit(next)?;
@@ -686,6 +779,14 @@ mod tests {
         // Closing the window while in broken-config fallback must not overwrite the user's file.
         assert_eq!(rt.take_close_hint(), Ok(false));
         assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+
+        // First explicit save backs up the broken file to `config.json.broken.bak` before overwriting.
+        rt.commit(Config::default()).unwrap();
+        assert!(!rt.load_failed);
+        assert_eq!(
+            fs::read_to_string(path.with_extension("json.broken.bak")).unwrap(),
+            broken
+        );
 
         fs::remove_dir_all(&dir).ok();
     }

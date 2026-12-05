@@ -12,6 +12,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 const SCAN_INTERVAL: Duration = Duration::from_millis(500);
+const OPEN_RETRY_BACKOFF: Duration = Duration::from_secs(5);
 const SLEEP_DRIFT_THRESHOLD: Duration = Duration::from_secs(3);
 const SLEEP_WALL_THRESHOLD: Duration = Duration::from_secs(4);
 const CLIENT_NAME: &str = "PadKey";
@@ -142,6 +143,9 @@ fn scan_loop(
     // Keyed by `(id, name)` because Windows WinMM can report the same USB device interface path
     // (`id`) for multiple ports on the same device (e.g. SMC-PAD Pocket's 3 MIDI ports).
     let mut connections: HashMap<(String, String), MidiInputConnection<()>> = HashMap::new();
+    // Ports that failed to open (e.g. exclusively locked by a DAW on Windows): retry with backoff
+    // and avoid spamming stderr every 500 ms.
+    let mut failed_ports: HashMap<(String, String), Instant> = HashMap::new();
     // Reuse a single `MidiInput` client for port scanning instead of creating/disposing a
     // CoreMIDI/WinMM client every scan tick.
     let mut scanner: Option<MidiInput> = None;
@@ -164,6 +168,7 @@ fn scan_loop(
                 connections.clear();
                 on_disconnect();
             }
+            failed_ports.clear();
             scanner = None;
         }
         prev_wall = now_wall;
@@ -186,20 +191,34 @@ fn scan_loop(
                 connections.retain(|(id, name), _| {
                     found.iter().any(|(p, _)| &p.id == id && &p.name == name)
                 });
+                failed_ports.retain(|(id, name), _| {
+                    found.iter().any(|(p, _)| &p.id == id && &p.name == name)
+                });
                 if connections.len() < before {
                     on_disconnect();
                 }
+                let now = Instant::now();
                 for (info, port) in &found {
                     let key = (info.id.clone(), info.name.clone());
                     if connections.contains_key(&key) {
                         continue;
                     }
+                    if let Some(last_fail) = failed_ports.get(&key)
+                        && now.saturating_duration_since(*last_fail) < OPEN_RETRY_BACKOFF
+                    {
+                        continue;
+                    }
+                    let first_failure = !failed_ports.contains_key(&key);
                     match connect(&app, info.clone(), port, handler.clone()) {
                         Ok(conn) => {
+                            failed_ports.remove(&key);
                             connections.insert(key, conn);
                         }
                         Err(e) => {
-                            eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name)
+                            failed_ports.insert(key, now);
+                            if first_failure {
+                                eprintln!("PadKey: could not open MIDI port {:?}: {e}", info.name);
+                            }
                         }
                     }
                 }
