@@ -1755,7 +1755,8 @@ async function main() {
     ]);
   });
   $('#profile-btn').addEventListener('click', e => { stopRecording(); openProfileMenu(e.currentTarget); });
-  window.addEventListener('blur', stopRecording);
+  // Not the countdowns: "試す" asks the user to bring another app to the front, which blurs this window.
+  window.addEventListener('blur', () => { state.recording?.abort(); state.recording = null; });
   document.addEventListener('click', e => { if (!e.target.closest('#menu, [aria-haspopup="menu"]')) closeMenu(); });
   const setLogboxVisible = visible => {
     const lb = $('#logbox');
