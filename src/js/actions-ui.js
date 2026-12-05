@@ -767,14 +767,14 @@ function sequenceEditor(action, commit, ctx) {
  * When `current` is chosen, shows only that type chip with a clear (×) button next to it;
  * when nothing is chosen yet, shows all 6 type buttons.
  */
-export function typeChips(current, onPick, onClear, { allowMenu = true } = {}) {
+export function typeChips(current, onPick, onClear, { allowMenu = true, clearLabel = 'このアクションを消す' } = {}) {
   const row = el('div', 'chips type-chips' + (current ? ' picked' : ''));
   if (current) {
     const t = ACTION_TYPES.find(x => x.id === current) ?? { id: current, name: current };
     const chip = el('span', 'chip-filter on', t.name);
     row.append(chip);
     if (onClear) {
-      row.append(iconButton(ICON_CLOSE, 'このアクションを消す', onClear));
+      row.append(iconButton(ICON_CLOSE, clearLabel, onClear));
     }
     return row;
   }

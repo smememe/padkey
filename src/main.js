@@ -1160,8 +1160,13 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       state.drafts.set(draftKey, blankAction(type));
       renderInspector();
     },
-    // Inherited from the common profile: nothing of this profile's own to clear, so no × (as the right-click menu).
-    inherited ? null : async () => {
+    // Inherited from the common profile: × leaves the common action as it is and goes back to the type
+    // choice, so this app can get its own action. Leaving without picking keeps inheriting.
+    inherited ? () => {
+      stopRecording();
+      state.drafts.set(draftKey, { type: null });
+      renderInspector();
+    } : async () => {
       stopRecording();
       // Only a saved action asks; an unsaved draft is just dropped.
       if (action && prefs.get('confirmClear', true)) {
@@ -1178,9 +1183,9 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       if (action) onChange(null);
       else renderInspector();
     },
-    { allowMenu: state.isMacos && !isCommon },
+    { allowMenu: state.isMacos && !isCommon, clearLabel: inherited ? 'このアプリだけ別のアクションにする' : undefined },
   ));
-  if (!shown) return wrap;
+  if (!shown?.type) return wrap;
   wrap.append(actionBody(shown, {
     allowHold, holdNote,
     toast,
