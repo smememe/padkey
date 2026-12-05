@@ -369,9 +369,10 @@ mod imp {
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC,
-        MAPVK_VSC_TO_VK_EX, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
-        MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
+        KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR,
+        MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK_EX, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, MapVirtualKeyW, SendInput,
+        VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorPos, GetForegroundWindow, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuState,
@@ -446,6 +447,11 @@ mod imp {
                         .map(|hkl| MapVirtualKeyExW(v, MAPVK_VK_TO_VSC.0, hkl))
                         .filter(|&sc| sc != 0)
                         .unwrap_or_else(|| MapVirtualKeyW(v, MAPVK_VK_TO_VSC))
+                },
+                |v| unsafe {
+                    fg_hkl
+                        .map(|hkl| MapVirtualKeyExW(v, MAPVK_VK_TO_CHAR.0, hkl))
+                        .unwrap_or_else(|| MapVirtualKeyW(v, MAPVK_VK_TO_CHAR))
                 },
             );
             let mut flags = KEYBD_EVENT_FLAGS(0);

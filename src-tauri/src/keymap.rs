@@ -186,18 +186,27 @@ impl WinKey {
     }
 }
 
+const VK_ABNT_C1: u16 = 0xC1;
+
 /// Resolves `(vk, scan)` for Windows `SendInput` using layout-aware mapping functions.
 /// For keys with a physical `scan` code, translates the scan code to the active layout's virtual
-/// key (falling back to `key.vk` if translation returns 0) and keeps the physical `scan` code.
+/// key (falling back to `key.vk` if translation returns 0, or if it returns `VK_ABNT_C1` on a
+/// layout where that virtual key maps to no character) and keeps the physical `scan` code.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn resolve_win_key(
     key: WinKey,
     map_vsc_to_vk: impl Fn(u32) -> u32,
     map_vk_to_vsc: impl Fn(u32) -> u32,
+    map_vk_to_char: impl Fn(u32) -> u32,
 ) -> (u16, u16) {
     if let Some(sc) = key.scan {
         let mapped = map_vsc_to_vk(sc as u32) as u16;
-        let vk = if mapped != 0 { mapped } else { key.vk };
+        let unmapped_abnt = mapped == VK_ABNT_C1 && map_vk_to_char(mapped as u32) == 0;
+        let vk = if mapped != 0 && !unmapped_abnt {
+            mapped
+        } else {
+            key.vk
+        };
         (vk, sc)
     } else {
         let sc = map_vk_to_vsc(key.vk as u32) as u16;
@@ -449,7 +458,7 @@ mod tests {
             ("IntlRo", 0xE2),
         ] {
             let wk = win_code(name).unwrap();
-            let (vk, sc) = resolve_win_key(wk, us_map, |_| 0);
+            let (vk, sc) = resolve_win_key(wk, us_map, |_| 0, |_| 0);
             assert_eq!(vk, expected_vk, "US layout mismatch for {name}");
             assert_eq!(Some(sc), wk.scan);
         }
@@ -471,31 +480,76 @@ mod tests {
             }
         };
         assert_eq!(
-            resolve_win_key(win_code("BracketRight").unwrap(), jis_map, |_| 0),
+            resolve_win_key(win_code("BracketRight").unwrap(), jis_map, |_| 0, |_| 0),
             (0xDB, 0x1B)
         );
         assert_eq!(
-            resolve_win_key(win_code("Backslash").unwrap(), jis_map, |_| 0),
+            resolve_win_key(win_code("Backslash").unwrap(), jis_map, |_| 0, |_| 0),
             (0xDD, 0x2B)
         );
         assert_eq!(
-            resolve_win_key(win_code("IntlYen").unwrap(), jis_map, |_| 0),
+            resolve_win_key(win_code("IntlYen").unwrap(), jis_map, |_| 0, |_| 0),
             (0xDC, 0x7D)
         );
         assert_eq!(
-            resolve_win_key(win_code("Equal").unwrap(), jis_map, |_| 0),
+            resolve_win_key(win_code("Equal").unwrap(), jis_map, |_| 0, |_| 0),
             (0xDE, 0x0D)
         );
 
         // When MapVirtualKeyExW returns 0, falls back to the stored VK while keeping the scan code.
         assert_eq!(
-            resolve_win_key(win_code("BracketRight").unwrap(), |_| 0, |_| 0),
+            resolve_win_key(win_code("BracketRight").unwrap(), |_| 0, |_| 0, |_| 0),
             (0xDD, 0x1B)
         );
         // Non-scan keys still use map_vk_to_vsc.
         assert_eq!(
-            resolve_win_key(win_code("KeyA").unwrap(), |_| 0, |_| 0x1E),
+            resolve_win_key(win_code("KeyA").unwrap(), |_| 0, |_| 0x1E, |_| 0),
             (0x41, 0x1E)
+        );
+    }
+
+    #[test]
+    fn resolve_win_key_handles_intlro_across_101_jis_and_abnt() {
+        let intl_ro = win_code("IntlRo").unwrap();
+        // 101/102 layout: scan 0x73 maps to VK_ABNT_C1 (0xC1) with no char -> fall back to VK_OEM_102 (0xE2).
+        assert_eq!(
+            resolve_win_key(
+                intl_ro,
+                |sc| if sc == 0x73 { 0xC1 } else { 0 },
+                |_| 0,
+                |_| 0,
+            ),
+            (0xE2, 0x73)
+        );
+        // JIS 106/109 layout: scan 0x73 maps directly to VK_OEM_102 (0xE2).
+        assert_eq!(
+            resolve_win_key(
+                intl_ro,
+                |sc| if sc == 0x73 { 0xE2 } else { 0 },
+                |_| 0,
+                |_| 0,
+            ),
+            (0xE2, 0x73)
+        );
+        // Brazilian ABNT layout: scan 0x73 maps to VK_ABNT_C1 (0xC1) and produces '/' -> preserve 0xC1.
+        assert_eq!(
+            resolve_win_key(
+                intl_ro,
+                |sc| if sc == 0x73 { 0xC1 } else { 0 },
+                |_| 0,
+                |vk| if vk == 0xC1 { '/' as u32 } else { 0 },
+            ),
+            (0xC1, 0x73)
+        );
+        // Dead-key high bit (non-zero) also counts as mapped and preserves 0xC1.
+        assert_eq!(
+            resolve_win_key(
+                intl_ro,
+                |sc| if sc == 0x73 { 0xC1 } else { 0 },
+                |_| 0,
+                |vk| if vk == 0xC1 { 0x8000_002F } else { 0 },
+            ),
+            (0xC1, 0x73)
         );
     }
 }
