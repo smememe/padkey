@@ -915,6 +915,12 @@ function renderInspector() {
   const inst = shown();
   const layout = inst && state.layouts[inst.layout];
   const c = layout?.controls.find(x => x.id === state.selectedControl);
+  // × on an inherited action leaves a "pick a type" draft ({type: null}); once another control is
+  // shown, drop it so the inherited action shows again (nothing was saved).
+  const here = inst && c ? `${inst.id}/${c.id}` : null;
+  for (const [k, d] of state.drafts) {
+    if (!d?.type && !(here && (k.startsWith(`${here}|`) || k.startsWith(`${here}:`)))) state.drafts.delete(k);
+  }
   if (!c) return;
   const head = document.createElement('div');
   head.className = 'insp-head ' + c.kind;
