@@ -49,16 +49,16 @@ body {
 }
 /* Only scroll when the window was shrunk below 1280x800 to fit a smaller monitor work area. */
 @media (max-height: 799px) {
+  /* Keep body at the viewport height so each column scrolls on its own; only below 640px does the page scroll. */
+  html { overflow-y: auto; }
   body {
-    height: auto;
-    min-height: 800px;
-    overflow-y: auto;
+    min-height: 640px;
   }
 }
 @media (max-width: 1279px) {
+  html { overflow-x: auto; }
   body {
-    min-width: 1280px;
-    overflow-x: auto;
+    width: 1280px;
   }
 }
 button { font: inherit; cursor: pointer; }
