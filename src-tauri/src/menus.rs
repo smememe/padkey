@@ -515,56 +515,6 @@ mod imp {
         }
     }
 
-    /// The name Finder shows for `path` (localized, e.g. "メモ" for `/System/Applications/Notes.app`),
-    /// via `NSFileManager.defaultManager displayNameAtPath:`. A trailing ".app" is dropped.
-    fn nsfilemanager_display_name(path: &std::path::Path) -> Option<String> {
-        let path = path.to_str()?;
-        unsafe {
-            let pool = objc_autoreleasePoolPush();
-            let res = (|| -> Option<String> {
-                let msg0: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let msg1: unsafe extern "C" fn(
-                    *mut c_void,
-                    *mut c_void,
-                    *mut c_void,
-                ) -> *mut c_void = std::mem::transmute(objc_msgSend as *const ());
-                let fm_cls = cls(c"NSFileManager");
-                if fm_cls.is_null() {
-                    return None;
-                }
-                let fm = msg0(fm_cls, sel(c"defaultManager"));
-                if fm.is_null() {
-                    return None;
-                }
-                let ns_path = CFString::new(path);
-                let ns_name = msg1(
-                    fm,
-                    sel(c"displayNameAtPath:"),
-                    ns_path.as_concrete_TypeRef() as *mut c_void,
-                );
-                if ns_name.is_null() {
-                    return None;
-                }
-                let name = CFString::wrap_under_get_rule(ns_name as CFStringRef).to_string();
-                let name = name.trim();
-                let name = name.strip_suffix(".app").unwrap_or(name).trim();
-                if name.is_empty() {
-                    None
-                } else {
-                    Some(name.to_string())
-                }
-            })();
-            objc_autoreleasePoolPop(pool);
-            res
-        }
-    }
-
-    #[cfg(test)]
-    pub fn display_name_for_test(path: &std::path::Path) -> Option<String> {
-        nsfilemanager_display_name(path)
-    }
-
     /// Reads the frontmost application's localized name in-process via `NSWorkspace.sharedWorkspace.frontmostApplication.localizedName`.
     fn nsworkspace_frontmost_app() -> Option<String> {
         unsafe {
@@ -794,6 +744,33 @@ mod imp {
         url
     }
 
+    /// Finds an app bundle in /Applications or /System/Applications whose Finder name (in the
+    /// user's language) is `name`, via Spotlight (`mdfind`). None if Spotlight is off or no match.
+    fn spotlight_app_by_display_name(name: &str) -> Option<std::path::PathBuf> {
+        if name.chars().any(|c| c.is_control()) {
+            return None;
+        }
+        let esc = name.replace('\\', "\\\\").replace('\'', "\\'");
+        let query = format!(
+            "kMDItemContentType == 'com.apple.application-bundle' && \
+             (kMDItemDisplayName == '{esc}.app'c || kMDItemDisplayName == '{esc}'c)"
+        );
+        let out = Command::new("/usr/bin/mdfind")
+            .args([
+                "-onlyin",
+                "/Applications",
+                "-onlyin",
+                "/System/Applications",
+                &query,
+            ])
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(std::path::PathBuf::from)
+            .find(|p| p.extension().is_some_and(|e| e == "app") && p.is_dir())
+    }
+
     fn find_bundle_for_name(app_name: &str) -> Option<std::path::PathBuf> {
         let clean = app_name.trim();
         if clean.is_empty() {
@@ -849,19 +826,10 @@ mod imp {
             }
         }
         // A localized display name (e.g. "メモ" -> Notes.app), found even when the app is not running.
-        for root in [
-            "/Applications",
-            "/System/Applications",
-            "/System/Applications/Utilities",
-        ] {
-            for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-                let p = entry.path();
-                if p.extension().is_some_and(|e| e == "app")
-                    && nsfilemanager_display_name(&p).is_some_and(|n| n.eq_ignore_ascii_case(clean))
-                {
-                    return Some(p);
-                }
-            }
+        // Spotlight keeps the name in the user's language; PadKey's own process would get the
+        // English one ("Notes") from NSFileManager, as PadKey has no Japanese localization.
+        if let Some(found) = spotlight_app_by_display_name(clean) {
+            return Some(found);
         }
         // Also check running processes via lsappinfo list in case the app has a localized display name (e.g. "メモ" -> Notes.app).
         if let Ok(list_out) = Command::new("/usr/bin/lsappinfo").arg("list").output() {
@@ -2701,12 +2669,23 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn app_icon_finds_localized_name_without_the_app_running() {
-        // Notes.app shows as "メモ" in Japanese and "Notes" in English; either must resolve by file
-        // system, not only via the running apps list.
-        let name = super::imp::display_name_for_test(std::path::Path::new(
-            "/System/Applications/Notes.app",
-        ))
-        .expect("display name of Notes.app");
+        // Notes.app shows as "メモ" in Japanese and "Notes" in English; take the name Spotlight
+        // has for it (the user's language) and resolve it by file system, not the running apps.
+        let out = std::process::Command::new("/usr/bin/mdls")
+            .args([
+                "-raw",
+                "-name",
+                "kMDItemDisplayName",
+                "/System/Applications/Notes.app",
+            ])
+            .output()
+            .expect("mdls");
+        let raw = String::from_utf8_lossy(&out.stdout).to_string();
+        let name = raw.trim().trim_end_matches(".app").to_string();
+        assert!(
+            !name.is_empty() && name != "(null)",
+            "no display name: {raw:?}"
+        );
         assert!(app_icon(&name).is_some(), "no icon for {name:?}");
     }
 
