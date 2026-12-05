@@ -55,10 +55,11 @@ body {
     min-height: 640px;
   }
 }
-@media (max-width: 1279px) {
+/* Windows' frame leaves ~1266px inside a 1280px window, so the threshold sits below that. */
+@media (max-width: 1239px) {
   html { overflow-x: auto; }
   body {
-    width: 1280px;
+    width: 1240px;
   }
 }
 button { font: inherit; cursor: pointer; }

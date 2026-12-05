@@ -263,6 +263,15 @@ fn open_release_url(url: String) -> Result<(), String> {
     sender::open_target(&url)
 }
 
+/// Set by the tray's 「設定…」; taken (and cleared) by the page, so the request survives a window recreate.
+static OPEN_SETTINGS_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn take_open_settings() -> bool {
+    OPEN_SETTINGS_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 #[tauri::command]
 fn get_app_settings(app: tauri::AppHandle, shared: State<'_, Arc<Shared>>) -> AppSettings {
     use tauri_plugin_autostart::ManagerExt;
@@ -1516,6 +1525,8 @@ fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
         }
         #[cfg(target_os = "macos")]
         TRAY_SETTINGS => {
+            // A recreated window may not be listening yet; the page also takes this flag once it starts.
+            OPEN_SETTINGS_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
             show_main_window(app);
             let _ = app.emit("open-settings", ());
             return;
@@ -1802,6 +1813,7 @@ pub fn run() {
             set_profiles,
             set_devices,
             get_app_settings,
+            take_open_settings,
             set_autostart,
             set_show_in_dock,
             set_long_press_ms,

@@ -1160,8 +1160,19 @@ function actionEditor({ key, which, title, action, allowHold, holdNote, disabled
       state.drafts.set(draftKey, blankAction(type));
       renderInspector();
     },
-    () => {
+    async () => {
       stopRecording();
+      // Only a saved action asks; an unsaved draft is just dropped.
+      if (action && prefs.get('confirmClear', true)) {
+        const ok = await askConfirm(
+          'アクションの消去',
+          `${which === 'longPress' ? '長押しの' : 'この'}アクションを消しますか？元に戻せません。`,
+          '消す',
+          { skippable: true },
+        );
+        if (!ok) return;
+        if ($('#confirm-skip')?.checked) prefs.set('confirmClear', false);
+      }
       state.drafts.delete(draftKey);
       if (action) onChange(null);
       else renderInspector();
@@ -1970,7 +1981,21 @@ async function main() {
     if (e.payload?.error) toast(String(e.payload.error));
   });
   await tauri.event.listen('toggle-log', () => toggleLogbox());
-  await tauri.event.listen('open-settings', () => { if (!state.recording) showSettingsModal(true); });
+  // Tray 「設定…」: the flag is taken here too, in case the window was recreated before this listener existed.
+  const openSettingsFromTray = async () => {
+    let pending = false;
+    try {
+      pending = await tauri.core.invoke('take_open_settings');
+    } catch (e) {
+      console.warn('take_open_settings failed:', e);
+      return;
+    }
+    if (!pending) return;
+    stopRecording();
+    showSettingsModal(true);
+  };
+  await tauri.event.listen('open-settings', () => { openSettingsFromTray(); });
+  await openSettingsFromTray();
   log(`設定ファイル: ${state.configPath}`, 'info');
 }
 

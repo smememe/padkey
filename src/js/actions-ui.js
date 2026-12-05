@@ -690,10 +690,15 @@ function waitEditor(action, commit) {
   input.value = String(action.ms / 1000);
   // Commit on blur / Enter rather than 'change': WebKit fires 'change' on every arrow-key or spinner step,
   // and the commit re-renders the editor, which would drop focus after one step.
+  // Enter commits and re-renders; the blur that follows must not commit the same value again.
+  let committedMs = action.ms;
   const save = () => {
     const sec = Math.min(10, Math.max(0, Number(input.value) || 0));
     const ms = Math.round(sec * 1000);
-    if (ms !== action.ms) commit({ ...action, ms });
+    input.value = String(ms / 1000); // show the clamped value even when nothing changes (e.g. 99 -> 10)
+    if (ms === committedMs) return;
+    committedMs = ms;
+    commit({ ...action, ms });
   };
   input.addEventListener('blur', save);
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) save(); });
