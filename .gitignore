@@ -26,3 +26,11 @@ dist-ssr
 # secrets
 .env
 .env.*
+
+# 開発用のメモ (公開しない)
+/handoff
+/AGENTS.md
+/CLAUDE.md
+/REQUIREMENTS.md
+/REVIEW.md
+/TASKS.md
